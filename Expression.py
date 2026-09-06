@@ -1,0 +1,70 @@
+from typing import Any
+from TokenType import TokenType
+
+class Expression():
+    pass
+
+class Literal(Expression):
+    def __init__(self, value: Any):
+        self.value = value
+
+    def __str__(self):
+        return f"Lit<{self.value}>"
+    
+
+class Variable(Expression):
+    def __init__(self, name: str):
+        self.name = name
+
+    def __str__(self):
+        return f"Var<{self.name}>"
+
+class Grouping(Expression):
+    def __init__(self, expression: Expression):
+        self.expression = expression
+
+    def __str__(self):
+        return f"Group<{self.expression}>"
+
+class Unary(Expression):
+    def __init__(self, operator: TokenType, right: Expression):
+        self.operator = operator
+        self.right = right
+
+    def __str__(self):
+        return f"{self.operator}<{self.right}>"
+
+class Binary(Expression):
+    def __init__(self, left: Expression, operator: TokenType, right: Expression):
+        self.left = left
+        self.operator = operator
+        self.right = right
+
+    def __str__(self):
+        return f"Bin<{self.left} {self.operator} {self.right}>"
+
+class Logic(Expression):
+    def __init__(self, left: Expression, operator: TokenType, right: Expression):
+        self.left = left
+        self.operator = operator
+        self.right = right
+
+    def __repr__(self) -> str:
+        return f"Logic<{self.left} {self.operator} {self.right}>"
+
+class Assignment(Expression):
+    def __init__(self, name: str, value: Expression):
+        self.name = name
+        self.value = value
+
+    def __str__(self):
+        return f"Assign<{self.name} = {self.value}>"
+
+class Call(Expression):
+    def __init__(self, callee: Expression, arguments: list[Expression]):
+        self.callee = callee
+        self.arguments = arguments
+
+    def __str__(self):
+        args = ', '.join(str(arg) for arg in self.arguments)
+        return f"Call<{self.callee}({args})>"
