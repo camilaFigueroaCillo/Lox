@@ -13,6 +13,7 @@ class TokenType(Enum):
     SEMICOLON = auto()
     SLASH = auto()
     STAR = auto()
+    PERCENT = auto()
 
     # One or two character tokens
     BANG = auto()
@@ -48,3 +49,6 @@ class TokenType(Enum):
     WHILE = auto()
 
     EOF = auto()
+
+    def __str__(self) -> str:
+        return self.name

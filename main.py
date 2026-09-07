@@ -1,14 +1,22 @@
+from Parser import Parser
 from Scanner import Scanner
 
 if __name__ == "__main__":
-    source = 'var x = "hola" + 1.5; // esto es un comentario'
+    source = '''
+    fun foo(a, b) {
+        print "hola";
+    }
+    '''
     scanner = Scanner(source)
     tokens = scanner.scan()
 
-    for token in tokens:
-        print(token)
+    parser = Parser(tokens)
+    expressions = parser.parse()
 
-    if scanner.errors:
+    for expr in expressions:
+        print(expr)
+
+    if parser.errors:
         print("\nErrors found:")
-        for line, message in scanner.errors:
+        for line, message in parser.errors:
             print(f"  [line {line}] {message}")
