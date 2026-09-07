@@ -3,14 +3,9 @@ from Scanner import Scanner
 
 if __name__ == "__main__":
     source = '''
-    fun assert(input, expected) {
-        if (input != expected) {
-            print "ERROR";
-        } else {
-            print "OK";
-        }
+    fun foo(a, b) {
+        print "hola";
     }
-    assert(1, 2);
     '''
     scanner = Scanner(source)
     tokens = scanner.scan()

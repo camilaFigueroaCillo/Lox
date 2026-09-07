@@ -48,7 +48,7 @@ class Parser():
     def parse_fun_declaration(self) -> Statement:
         if self.next().token_type != TokenType.IDENTIFIER:
             raise SyntaxError(f"Expected IDENTIFIER, got `{self.previous()}` instead")
-        name = self.previous().literal
+        name = self.previous().raw_lexeme
 
         if self.next().token_type != TokenType.LEFT_PAREN:
             raise SyntaxError(f"Expected LEFT PAREN, got `{self.previous()}` instead")
@@ -132,7 +132,7 @@ class Parser():
         token = self.next()
         if token.token_type != TokenType.IDENTIFIER:
             raise SyntaxError(f"Expected IDENTIFIER, got `{token}` instead")
-        name = token.literal
+        name = token.raw_lexeme
 
         initializer = None
         if self.next().token_type == TokenType.EQUAL:
@@ -400,7 +400,7 @@ class Parser():
             return Variable(token.raw_lexeme)
 
         elif token.token_type == TokenType.LEFT_PAREN:
-            # ( expression )
+            self.next()
             expr = self.parse_expression()
             if not expr:
                 raise SyntaxError("Expected expression after '(', got nothing")
