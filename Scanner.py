@@ -37,6 +37,11 @@ class Scanner:
             return "\0"
         return self.source[self.current]
 
+    def _lookahead_next(self) -> str:
+        if self.current + 1 >= len(self.source):
+            return "\0"
+        return self.source[self.current + 1]
+
     def _advance(self) -> str:
         lookahead = self._lookahead()
         self.current += 1
@@ -55,6 +60,7 @@ class Scanner:
     def scan_token(self):
         c = self._advance()
 
+        is_digit = lambda c: c in "0123456789"
         is_alpha = lambda c: str.isalpha(c) or c == "_"
         is_alphanum = lambda c: str.isalnum(c) or c == "_"
 
@@ -95,9 +101,17 @@ class Scanner:
                 strvalue = self.source[self.start + 1 : self.current - 1]
                 self.add_token(TokenType.STRING, literal=strvalue)
 
-            case _ if c in "0123456789":
-                while not self._is_at_end() and self._lookahead() in "0123456789.":
+            case _ if is_digit(c):
+                while is_digit(self._lookahead()):
                     self._advance()
+
+                # The dot belongs to the number only if a digit follows it,
+                # so `123.` scans as NUMBER and DOT instead of a broken number
+                if self._lookahead() == "." and is_digit(self._lookahead_next()):
+                    self._advance()
+                    while is_digit(self._lookahead()):
+                        self._advance()
+
                 value = float(self.lexeme())
                 self.add_token(TokenType.NUMBER, literal=value)
 

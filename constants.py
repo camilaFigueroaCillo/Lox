@@ -11,6 +11,7 @@ SINGLE_CHAR_TOKENS = {
     "+": TokenType.PLUS,
     ";": TokenType.SEMICOLON,
     "*": TokenType.STAR,
+    "%": TokenType.PERCENT,
 }
 
 TWO_CHAR_TOKENS = {

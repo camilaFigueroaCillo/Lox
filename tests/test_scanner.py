@@ -36,6 +36,7 @@ class TestSingleCharTokens:
             ("+", TokenType.PLUS),
             (";", TokenType.SEMICOLON),
             ("*", TokenType.STAR),
+            ("%", TokenType.PERCENT),
         ],
     )
     def test_single_char_token(self, lexeme, expected_type):
@@ -170,6 +171,26 @@ class TestNumbers:
             Token(TokenType.NUMBER, "1.5", 1, literal=1.5),
             Token(TokenType.EOF, "", 1),
         ]
+
+    def test_trailing_dot_is_not_part_of_the_number(self):
+        scanner = scan("123.")
+
+        assert scanner.tokens == [
+            Token(TokenType.NUMBER, "123", 1, literal=123.0),
+            Token(TokenType.DOT, ".", 1),
+            Token(TokenType.EOF, "", 1),
+        ]
+
+    def test_second_dot_is_not_part_of_the_number(self):
+        scanner = scan("1.2.3")
+
+        assert scanner.tokens == [
+            Token(TokenType.NUMBER, "1.2", 1, literal=1.2),
+            Token(TokenType.DOT, ".", 1),
+            Token(TokenType.NUMBER, "3", 1, literal=3.0),
+            Token(TokenType.EOF, "", 1),
+        ]
+        assert scanner.errors == []
 
 
 class TestIdentifiersAndKeywords:
