@@ -52,8 +52,9 @@ class VarDeclarationStatement(Statement):
         return f"VAR {self.name} = {self.initializer}"
 
 class ReturnStatement(Statement):
-    def __init__(self, value: Expression | None = None):
+    def __init__(self, value: Expression | None = None, line: int | None = None):
         self.value = value
+        self.line = line
 
     def __repr__(self) -> str:
         if self.value is None:

@@ -107,7 +107,7 @@ class Interpreter():
 
                 distance = self.locals.get(expression)
                 if distance is None:
-                    self.globals.assign(expression.name, value)
+                    self.globals.assign(expression.name, value, expression.line)
                 else:
                     self.environment.assign_at(distance, expression.name, value)
 
@@ -131,7 +131,7 @@ class Interpreter():
     def look_up_variable(self, expression: Variable) -> Any:
         distance = self.locals.get(expression)
         if distance is None:
-            return self.globals.get(expression.name)
+            return self.globals.get(expression.name, expression.line)
         return self.environment.get_at(distance, expression.name)
 
     def evaluate_unary(self, expression: Unary) -> Any:
@@ -139,13 +139,13 @@ class Interpreter():
 
         match expression.operator:
             case TokenType.MINUS:
-                self.check_number_operands(expression.operator, right)
+                self.check_number_operands(expression.line, right)
                 return -right
 
             case TokenType.BANG:
                 return not self.is_truthy(right)
 
-        raise LoxRuntimeError(f"Unknown unary operator: {expression.operator}")
+        raise LoxRuntimeError(f"Unknown unary operator: {expression.operator}", expression.line)
 
     def evaluate_binary(self, expression: Binary) -> Any:
         left = self.evaluate(expression.left)
@@ -156,7 +156,7 @@ class Interpreter():
         if operator == TokenType.PLUS:
             if self.is_number(left, right) or self.is_string(left, right):
                 return left + right
-            raise LoxRuntimeError("Operands must be two numbers or two strings.")
+            raise LoxRuntimeError("Operands must be two numbers or two strings.", expression.line)
 
         if operator == TokenType.EQUAL_EQUAL:
             return self.is_equal(left, right)
@@ -164,7 +164,7 @@ class Interpreter():
         if operator == TokenType.BANG_EQUAL:
             return not self.is_equal(left, right)
 
-        self.check_number_operands(operator, left, right)
+        self.check_number_operands(expression.line, left, right)
 
         match operator:
             case TokenType.MINUS:
@@ -173,11 +173,11 @@ class Interpreter():
                 return left * right
             case TokenType.SLASH:
                 if right == 0:
-                    raise LoxRuntimeError("Division by zero.")
+                    raise LoxRuntimeError("Division by zero.", expression.line)
                 return left / right
             case TokenType.PERCENT:
                 if right == 0:
-                    raise LoxRuntimeError("Division by zero.")
+                    raise LoxRuntimeError("Division by zero.", expression.line)
                 return left % right
             case TokenType.GREATER:
                 return left > right
@@ -188,7 +188,7 @@ class Interpreter():
             case TokenType.LESS_EQUAL:
                 return left <= right
 
-        raise LoxRuntimeError(f"Unknown binary operator: {operator}")
+        raise LoxRuntimeError(f"Unknown binary operator: {operator}", expression.line)
 
     def evaluate_logic(self, expression: Logic) -> Any:
         left = self.evaluate(expression.left)
@@ -207,10 +207,12 @@ class Interpreter():
         arguments = [self.evaluate(argument) for argument in expression.arguments]
 
         if not isinstance(callee, Callable):
-            raise LoxRuntimeError("Can only call functions and classes.")
+            raise LoxRuntimeError("Can only call functions and classes.", expression.line)
 
         if len(arguments) != callee.arity():
-            raise LoxRuntimeError(f"Expected {callee.arity()} arguments but got {len(arguments)}.")
+            raise LoxRuntimeError(
+                f"Expected {callee.arity()} arguments but got {len(arguments)}.", expression.line
+            )
 
         return callee.call(self, arguments)
 
@@ -233,13 +235,13 @@ class Interpreter():
     def is_string(self, *values: Any) -> bool:
         return all(isinstance(value, str) for value in values)
 
-    def check_number_operands(self, operator: TokenType, *values: Any) -> None:
+    def check_number_operands(self, line: int | None, *values: Any) -> None:
         if self.is_number(*values):
             return
 
         if len(values) == 1:
-            raise LoxRuntimeError("Operand must be a number.")
-        raise LoxRuntimeError("Operands must be numbers.")
+            raise LoxRuntimeError("Operand must be a number.", line)
+        raise LoxRuntimeError("Operands must be numbers.", line)
 
     def stringify(self, value: Any) -> str:
         if value is None:
@@ -247,10 +249,5 @@ class Interpreter():
 
         if isinstance(value, bool):
             return "true" if value else "false"
-
-        if isinstance(value, float):
-            if value.is_integer():
-                return str(int(value))
-            return str(value)
 
         return str(value)

@@ -27,6 +27,7 @@ class Resolver():
     def __init__(self, interpreter):
         self.interpreter = interpreter
         self.scopes: list[dict[str, bool]] = []
+        self.function_depth = 0
 
     def resolve(self, statements: list[Statement]) -> None:
         for statement in statements:
@@ -89,6 +90,8 @@ class Resolver():
                 self.resolve_function(statement)
 
             case ReturnStatement():
+                if self.function_depth == 0:
+                    raise LoxResolveError("Can't return from top-level code.", statement.line)
                 if statement.value is not None:
                     self.resolve_expression(statement.value)
 
@@ -96,12 +99,14 @@ class Resolver():
                 raise LoxResolveError(f"Unknown statement: {statement}")
 
     def resolve_function(self, declaration: FunDeclarationStatement) -> None:
+        self.function_depth += 1
         self.begin_scope()
         for parameter in declaration.parameters:
             self.declare(parameter.name)
             self.define(parameter.name)
         self.resolve(declaration.body.statements)
         self.end_scope()
+        self.function_depth -= 1
 
     def resolve_expression(self, expression: Expression) -> None:
         match expression:
@@ -114,7 +119,8 @@ class Resolver():
             case Variable():
                 if self.scopes and self.scopes[-1].get(expression.name) is False:
                     raise LoxResolveError(
-                        f"Can't read local variable '{expression.name}' in its own initializer."
+                        f"Can't read local variable '{expression.name}' in its own initializer.",
+                        expression.line,
                     )
                 self.resolve_local(expression, expression.name)
 

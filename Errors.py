@@ -1,10 +1,16 @@
-class LoxRuntimeError(Exception):
-
-    def __init__(self, message: str):
+class LoxError(Exception):
+    def __init__(self, message: str, line: int | None = None):
         super().__init__(message)
         self.message = message
+        self.line = line
 
-class LoxResolveError(Exception):
-    def __init__(self, message: str):
-        super().__init__(message)
-        self.message = message
+    def __str__(self) -> str:
+        if self.line is None:
+            return self.message
+        return f"[line {self.line}] {self.message}"
+
+class LoxRuntimeError(LoxError):
+    pass
+
+class LoxResolveError(LoxError):
+    pass

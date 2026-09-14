@@ -15,8 +15,9 @@ class Literal(Expression):
     
 
 class Variable(Expression):
-    def __init__(self, name: str):
+    def __init__(self, name: str, line: int | None = None):
         self.name = name
+        self.line = line
 
     def __str__(self):
         return f"Var<{self.name}>"
@@ -29,43 +30,48 @@ class Grouping(Expression):
         return f"Group<{self.expression}>"
 
 class Unary(Expression):
-    def __init__(self, operator: TokenType, right: Expression):
+    def __init__(self, operator: TokenType, right: Expression, line: int | None = None):
         self.operator = operator
         self.right = right
+        self.line = line
 
     def __str__(self):
         return f"{self.operator}<{self.right}>"
 
 class Binary(Expression):
-    def __init__(self, left: Expression, operator: TokenType, right: Expression):
+    def __init__(self, left: Expression, operator: TokenType, right: Expression, line: int | None = None):
         self.left = left
         self.operator = operator
         self.right = right
+        self.line = line
 
     def __str__(self):
         return f"Bin<{self.left} {self.operator} {self.right}>"
 
 class Logic(Expression):
-    def __init__(self, left: Expression, operator: TokenType, right: Expression):
+    def __init__(self, left: Expression, operator: TokenType, right: Expression, line: int | None = None):
         self.left = left
         self.operator = operator
         self.right = right
+        self.line = line
 
     def __repr__(self) -> str:
         return f"Logic<{self.left} {self.operator} {self.right}>"
 
 class Assignment(Expression):
-    def __init__(self, name: str, value: Expression):
+    def __init__(self, name: str, value: Expression, line: int | None = None):
         self.name = name
         self.value = value
+        self.line = line
 
     def __str__(self):
         return f"Assign<{self.name} = {self.value}>"
 
 class Call(Expression):
-    def __init__(self, callee: Expression, arguments: list[Expression]):
+    def __init__(self, callee: Expression, arguments: list[Expression], line: int | None = None):
         self.callee = callee
         self.arguments = arguments
+        self.line = line
 
     def __str__(self):
         args = ', '.join(str(arg) for arg in self.arguments)

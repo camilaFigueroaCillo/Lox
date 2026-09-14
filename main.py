@@ -24,13 +24,13 @@ def run(source: str, interpreter: Interpreter) -> int:
     try:
         Resolver(interpreter).resolve(statements)
     except LoxResolveError as error:
-        print(f"Resolve Error: {error.message}", file=sys.stderr)
+        print(f"Resolve Error: {error}", file=sys.stderr)
         return 65
 
     try:
         interpreter.interpret(statements)
     except LoxRuntimeError as error:
-        print(f"Runtime Error: {error.message}", file=sys.stderr)
+        print(f"Runtime Error: {error}", file=sys.stderr)
         return 70
 
     return 0

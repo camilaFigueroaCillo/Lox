@@ -28,9 +28,9 @@ class TestLiterals:
     @pytest.mark.parametrize(
         "source, expected",
         [
-            ("print 1;", "1"),
+            ("print 1;", "1.0"),
             ("print 1.5;", "1.5"),
-            ("print 3.0;", "3"),
+            ("print 3.0;", "3.0"),
             ('print "hola";', "hola"),
             ("print true;", "true"),
             ("print false;", "false"),
@@ -47,14 +47,14 @@ class TestArithmetic:
     @pytest.mark.parametrize(
         "source, expected",
         [
-            ("print 1 + 2;", "3"),
-            ("print 1 + 2 + 3;", "6"),
-            ("print 5 - 3 - 1;", "1"),
-            ("print 8 / 4 / 2;", "1"),
-            ("print 1 + 2 * 3;", "7"),
-            ("print (1 + 2) * 3;", "9"),
-            ("print 7 % 3;", "1"),
-            ("print -3 * 2;", "-6"),
+            ("print 1 + 2;", "3.0"),
+            ("print 1 + 2 + 3;", "6.0"),
+            ("print 5 - 3 - 1;", "1.0"),
+            ("print 8 / 4 / 2;", "1.0"),
+            ("print 1 + 2 * 3;", "7.0"),
+            ("print (1 + 2) * 3;", "9.0"),
+            ("print 7 % 3;", "1.0"),
+            ("print -3 * 2;", "-6.0"),
             ("print 3 / 2;", "1.5"),
         ],
     )
@@ -143,7 +143,7 @@ class TestState:
     def test_declaration_and_reference(self, capsys):
         run("var x = 3; print x;")
 
-        assert output(capsys) == ["3"]
+        assert output(capsys) == ["3.0"]
 
     def test_declaration_without_initializer_is_nil(self, capsys):
         run("var x; print x;")
@@ -153,12 +153,12 @@ class TestState:
     def test_assignment_updates_the_variable(self, capsys):
         run("var x = 3; x = 5; print x;")
 
-        assert output(capsys) == ["5"]
+        assert output(capsys) == ["5.0"]
 
     def test_assignment_is_an_expression(self, capsys):
         run("var x; var y; x = y = 2; print x; print y;")
 
-        assert output(capsys) == ["2", "2"]
+        assert output(capsys) == ["2.0", "2.0"]
 
     def test_reading_an_undefined_variable_fails(self):
         with pytest.raises(LoxRuntimeError):
@@ -212,19 +212,19 @@ class TestControlFlow:
     def test_while(self, capsys):
         run("var i = 0; while (i < 3) { print i; i = i + 1; }")
 
-        assert output(capsys) == ["0", "1", "2"]
+        assert output(capsys) == ["0.0", "1.0", "2.0"]
 
     def test_for(self, capsys):
         run("for (var i = 0; i < 3; i = i + 1) print i;")
 
-        assert output(capsys) == ["0", "1", "2"]
+        assert output(capsys) == ["0.0", "1.0", "2.0"]
 
 
 class TestFunctions:
     def test_call_with_arguments(self, capsys):
         run("fun sum(a, b) { return a + b; } print sum(1, 2);")
 
-        assert output(capsys) == ["3"]
+        assert output(capsys) == ["3.0"]
 
     def test_call_without_arguments(self, capsys):
         run('fun saludar() { return "hola"; } print saludar();')
@@ -247,7 +247,7 @@ class TestFunctions:
             print count(0);
         """)
 
-        assert output(capsys) == ["3"]
+        assert output(capsys) == ["3.0"]
 
     def test_recursion(self, capsys):
         run("""
@@ -258,12 +258,12 @@ class TestFunctions:
             print fib(10);
         """)
 
-        assert output(capsys) == ["55"]
+        assert output(capsys) == ["55.0"]
 
     def test_functions_are_first_class_values(self, capsys):
         run("fun sum(a, b) { return a + b; } var f = sum; print f(5, 2);")
 
-        assert output(capsys) == ["7"]
+        assert output(capsys) == ["7.0"]
 
     def test_wrong_arity_fails(self):
         with pytest.raises(LoxRuntimeError):
@@ -285,7 +285,7 @@ class TestFunctions:
             print a(); print a(); print b();
         """)
 
-        assert output(capsys) == ["1", "2", "1"]
+        assert output(capsys) == ["1.0", "2.0", "1.0"]
 
 
 class TestResolver:
@@ -309,7 +309,7 @@ class TestResolver:
             print a;
         """)
 
-        assert output(capsys) == ["3", "2", "1"]
+        assert output(capsys) == ["3.0", "2.0", "1.0"]
 
     def test_a_local_cannot_be_read_in_its_own_initializer(self):
         with pytest.raises(LoxResolveError):
@@ -317,6 +317,36 @@ class TestResolver:
 
     def test_a_global_can_be_read_in_its_own_initializer(self):
         resolve('var a = a;')
+
+
+class TestErrorReporting:
+    def test_a_runtime_error_knows_its_line(self):
+        with pytest.raises(LoxRuntimeError) as error:
+            run('var a = 1;\nvar b = "texto";\n\nprint a + b;')
+
+        assert error.value.line == 4
+        assert str(error.value) == "[line 4] Operands must be two numbers or two strings."
+
+    def test_an_undefined_variable_knows_its_line(self):
+        with pytest.raises(LoxRuntimeError) as error:
+            run("var a = 1;\nprint noExiste;")
+
+        assert error.value.line == 2
+
+    def test_a_wrong_arity_knows_its_line(self):
+        with pytest.raises(LoxRuntimeError) as error:
+            run("fun f(a) { return a; }\nf(1, 2);")
+
+        assert error.value.line == 2
+
+    def test_return_outside_a_function_is_a_resolve_error(self):
+        with pytest.raises(LoxResolveError) as error:
+            resolve('print "hola";\nreturn 1;')
+
+        assert error.value.line == 2
+
+    def test_return_inside_a_function_is_valid(self):
+        resolve("fun f() { return 1; }")
 
 
 class TestNativeFunctions:
