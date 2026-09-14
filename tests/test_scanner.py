@@ -1,8 +1,8 @@
 import pytest
 
-from Scanner import Scanner
-from Token import Token
-from TokenType import TokenType
+from lox.scanning.Scanner import Scanner
+from lox.scanning.Token import Token
+from lox.scanning.TokenType import TokenType
 
 
 def scan(source: str) -> Scanner:

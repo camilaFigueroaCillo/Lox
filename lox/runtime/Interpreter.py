@@ -1,8 +1,8 @@
 from typing import Any
 
-from Environment import Environment
-from Errors import LoxRuntimeError
-from Expression import (
+from lox.runtime.Environment import Environment
+from lox.Errors import LoxRuntimeError
+from lox.parsing.Expression import (
     Assignment,
     Binary,
     Call,
@@ -13,8 +13,8 @@ from Expression import (
     Unary,
     Variable,
 )
-from Function import Callable, Clock, Function, Return
-from Statement import (
+from lox.runtime.Function import Callable, Clock, Function, Return
+from lox.parsing.Statement import (
     BlockStatement,
     ExpressionStatement,
     FunDeclarationStatement,
@@ -25,7 +25,7 @@ from Statement import (
     VarDeclarationStatement,
     WhileStatement,
 )
-from TokenType import TokenType
+from lox.scanning.TokenType import TokenType
 
 class Interpreter():
 

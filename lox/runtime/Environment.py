@@ -1,6 +1,6 @@
 from typing import Any, Optional
 
-from Errors import LoxRuntimeError
+from lox.Errors import LoxRuntimeError
 
 class Environment():
 

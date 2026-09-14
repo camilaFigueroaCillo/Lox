@@ -9,7 +9,7 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(CURRENT_DIR)
 
 DEFAULT_IMPLEMENTATIONS = [
-    ("lox", f"{sys.executable} {os.path.join(PROJECT_ROOT, 'main.py')}"),
+    ("lox", f"{sys.executable} -m lox"),
 ]
 
 
@@ -24,6 +24,7 @@ def measure(command: list[str], lox_file: str, runs: int) -> tuple[list[float], 
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
+            cwd=PROJECT_ROOT,
         )
         times.append(time.perf_counter() - start)
 

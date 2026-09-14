@@ -38,6 +38,7 @@ def run(command: list[str], path: str) -> tuple[bool, str]:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         stdin=subprocess.DEVNULL,
+        cwd=PROJECT_ROOT,
     )
 
     output = result.stdout.decode().strip()
@@ -57,7 +58,7 @@ def main() -> int:
     parser.add_argument(
         "command",
         nargs="?",
-        default=f"{sys.executable} {os.path.join(PROJECT_ROOT, 'main.py')}",
+        default=f"{sys.executable} -m lox",
     )
     parser.add_argument("--verbose", action="store_true")
     arguments = parser.parse_args()

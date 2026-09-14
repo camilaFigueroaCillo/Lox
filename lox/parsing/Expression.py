@@ -1,5 +1,5 @@
 from typing import Any
-from TokenType import TokenType
+from lox.scanning.TokenType import TokenType
 
 class Expression():
     pass

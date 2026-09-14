@@ -1,10 +1,10 @@
 import pytest
 
-from Parser import Parser
-from Token import Token
-from TokenType import TokenType
+from lox.parsing.Parser import Parser
+from lox.scanning.Token import Token
+from lox.scanning.TokenType import TokenType
 
-from Expression import (
+from lox.parsing.Expression import (
     Literal,
     Variable,
     Binary,
@@ -15,7 +15,7 @@ from Expression import (
     Call,
 )
 
-from Statement import (
+from lox.parsing.Statement import (
     PrintStatement,
     ExpressionStatement,
     BlockStatement,

@@ -1,7 +1,7 @@
-from TokenType import TokenType
+from lox.scanning.TokenType import TokenType
 from typing import List, Any
-from Token import Token
-from constants import SINGLE_CHAR_TOKENS, TWO_CHAR_TOKENS, TokenKeywords
+from lox.scanning.Token import Token
+from lox.scanning.constants import SINGLE_CHAR_TOKENS, TWO_CHAR_TOKENS, TokenKeywords
 
 class Scanner:
 

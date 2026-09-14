@@ -1,4 +1,4 @@
-from Expression import Expression
+from lox.parsing.Expression import Expression
 
 class Statement():
     pass

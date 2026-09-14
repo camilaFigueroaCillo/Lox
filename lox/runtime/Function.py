@@ -1,8 +1,8 @@
 import time
 from typing import Any
 
-from Environment import Environment
-from Statement import FunDeclarationStatement
+from lox.runtime.Environment import Environment
+from lox.parsing.Statement import FunDeclarationStatement
 
 class Return(Exception):
 

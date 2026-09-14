@@ -1,10 +1,10 @@
 import pytest
 
-from Errors import LoxResolveError, LoxRuntimeError
-from Interpreter import Interpreter
-from Parser import Parser
-from Resolver import Resolver
-from Scanner import Scanner
+from lox.Errors import LoxResolveError, LoxRuntimeError
+from lox.runtime.Interpreter import Interpreter
+from lox.parsing.Parser import Parser
+from lox.analysis.Resolver import Resolver
+from lox.scanning.Scanner import Scanner
 
 
 def run(source: str) -> Interpreter:

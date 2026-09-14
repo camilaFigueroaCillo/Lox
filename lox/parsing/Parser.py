@@ -1,7 +1,7 @@
-from Statement import *
-from Token import Token
-from Expression import *
-from TokenType import TokenType
+from lox.parsing.Statement import *
+from lox.scanning.Token import Token
+from lox.parsing.Expression import *
+from lox.scanning.TokenType import TokenType
 
 class Parser():
     def __init__(self, tokens: list[Token]):

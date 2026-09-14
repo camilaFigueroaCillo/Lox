@@ -1,5 +1,5 @@
-from Errors import LoxResolveError
-from Expression import (
+from lox.Errors import LoxResolveError
+from lox.parsing.Expression import (
     Assignment,
     Binary,
     Call,
@@ -10,7 +10,7 @@ from Expression import (
     Unary,
     Variable,
 )
-from Statement import (
+from lox.parsing.Statement import (
     BlockStatement,
     ExpressionStatement,
     FunDeclarationStatement,
