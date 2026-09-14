@@ -159,8 +159,11 @@ class Parser():
 
         then_branch = self.parse_statement()
         else_branch = None
-        if self.next().token_type == TokenType.ELSE:
-            else_branch = self.parse_statement()
+        if not self.last():
+            if self.next().token_type == TokenType.ELSE:
+                else_branch = self.parse_statement()
+            else:
+                self.position -= 1
 
         return IfStatement(condition, then_branch, else_branch)
 

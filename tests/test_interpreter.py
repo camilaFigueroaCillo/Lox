@@ -1,0 +1,326 @@
+import pytest
+
+from Errors import LoxResolveError, LoxRuntimeError
+from Interpreter import Interpreter
+from Parser import Parser
+from Resolver import Resolver
+from Scanner import Scanner
+
+
+def run(source: str) -> Interpreter:
+    interpreter = Interpreter()
+    statements = Parser(Scanner(source).scan()).parse()
+    Resolver(interpreter).resolve(statements)
+    interpreter.interpret(statements)
+    return interpreter
+
+
+def resolve(source: str) -> None:
+    interpreter = Interpreter()
+    Resolver(interpreter).resolve(Parser(Scanner(source).scan()).parse())
+
+
+def output(capsys) -> list[str]:
+    return capsys.readouterr().out.splitlines()
+
+
+class TestLiterals:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("print 1;", "1"),
+            ("print 1.5;", "1.5"),
+            ("print 3.0;", "3"),
+            ('print "hola";', "hola"),
+            ("print true;", "true"),
+            ("print false;", "false"),
+            ("print nil;", "nil"),
+        ],
+    )
+    def test_printing_a_literal(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+
+class TestArithmetic:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("print 1 + 2;", "3"),
+            ("print 1 + 2 + 3;", "6"),
+            ("print 5 - 3 - 1;", "1"),
+            ("print 8 / 4 / 2;", "1"),
+            ("print 1 + 2 * 3;", "7"),
+            ("print (1 + 2) * 3;", "9"),
+            ("print 7 % 3;", "1"),
+            ("print -3 * 2;", "-6"),
+            ("print 3 / 2;", "1.5"),
+        ],
+    )
+    def test_arithmetic(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_strings_are_concatenated(self, capsys):
+        run('print "hola" + " " + "fiuba";')
+
+        assert output(capsys) == ["hola fiuba"]
+
+    def test_numbers_and_strings_cannot_be_mixed(self):
+        with pytest.raises(LoxRuntimeError):
+            run('print 1 + "a";')
+
+    def test_arithmetic_rejects_strings(self):
+        with pytest.raises(LoxRuntimeError):
+            run('print "a" - "b";')
+
+    def test_comparison_rejects_strings(self):
+        with pytest.raises(LoxRuntimeError):
+            run('print "a" > "b";')
+
+    def test_division_by_zero_is_a_runtime_error(self):
+        with pytest.raises(LoxRuntimeError):
+            run("print 1 / 0;")
+
+
+class TestTruthinessAndEquality:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("print !true;", "false"),
+            ("print !nil;", "true"),
+            ("print !0;", "false"),
+            ('print !"";', "false"),
+            ("print 1 == 1;", "true"),
+            ("print 1 == true;", "false"),
+            ("print nil == nil;", "true"),
+            ("print nil == false;", "false"),
+            ('print "a" == "a";', "true"),
+            ("print 1 != 2;", "true"),
+        ],
+    )
+    def test_truthiness_and_equality(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+
+class TestLogicOperators:
+    def test_or_returns_the_operand_not_a_boolean(self, capsys):
+        run('print nil or "valor";')
+
+        assert output(capsys) == ["valor"]
+
+    def test_and_returns_the_operand_not_a_boolean(self, capsys):
+        run('print "a" and "b";')
+
+        assert output(capsys) == ["b"]
+
+    def test_and_short_circuits(self, capsys):
+        run("""
+            var called = false;
+            fun side() { called = true; return true; }
+            print false and side();
+            print called;
+        """)
+
+        assert output(capsys) == ["false", "false"]
+
+    def test_or_short_circuits(self, capsys):
+        run("""
+            var called = false;
+            fun side() { called = true; return true; }
+            print true or side();
+            print called;
+        """)
+
+        assert output(capsys) == ["true", "false"]
+
+
+class TestState:
+    def test_declaration_and_reference(self, capsys):
+        run("var x = 3; print x;")
+
+        assert output(capsys) == ["3"]
+
+    def test_declaration_without_initializer_is_nil(self, capsys):
+        run("var x; print x;")
+
+        assert output(capsys) == ["nil"]
+
+    def test_assignment_updates_the_variable(self, capsys):
+        run("var x = 3; x = 5; print x;")
+
+        assert output(capsys) == ["5"]
+
+    def test_assignment_is_an_expression(self, capsys):
+        run("var x; var y; x = y = 2; print x; print y;")
+
+        assert output(capsys) == ["2", "2"]
+
+    def test_reading_an_undefined_variable_fails(self):
+        with pytest.raises(LoxRuntimeError):
+            run("print noExiste;")
+
+    def test_assigning_to_an_undefined_variable_fails(self):
+        with pytest.raises(LoxRuntimeError):
+            run("noExiste = 1;")
+
+
+class TestScope:
+    def test_a_block_shadows_without_overwriting(self, capsys):
+        run("""
+            var x = "global";
+            { var x = "block"; print x; }
+            print x;
+        """)
+
+        assert output(capsys) == ["block", "global"]
+
+    def test_a_block_can_assign_to_an_outer_variable(self, capsys):
+        run("""
+            var x = "global";
+            { x = "modificada"; }
+            print x;
+        """)
+
+        assert output(capsys) == ["modificada"]
+
+    def test_a_block_variable_does_not_escape(self):
+        with pytest.raises(LoxRuntimeError):
+            run("{ var z = 0; } print z;")
+
+
+class TestControlFlow:
+    def test_if_runs_the_then_branch(self, capsys):
+        run('if (true) print "si"; else print "no";')
+
+        assert output(capsys) == ["si"]
+
+    def test_if_runs_the_else_branch(self, capsys):
+        run('if (false) print "si"; else print "no";')
+
+        assert output(capsys) == ["no"]
+
+    def test_if_without_else_does_not_swallow_the_next_statement(self, capsys):
+        run('if (false) print "si"; print "despues";')
+
+        assert output(capsys) == ["despues"]
+
+    def test_while(self, capsys):
+        run("var i = 0; while (i < 3) { print i; i = i + 1; }")
+
+        assert output(capsys) == ["0", "1", "2"]
+
+    def test_for(self, capsys):
+        run("for (var i = 0; i < 3; i = i + 1) print i;")
+
+        assert output(capsys) == ["0", "1", "2"]
+
+
+class TestFunctions:
+    def test_call_with_arguments(self, capsys):
+        run("fun sum(a, b) { return a + b; } print sum(1, 2);")
+
+        assert output(capsys) == ["3"]
+
+    def test_call_without_arguments(self, capsys):
+        run('fun saludar() { return "hola"; } print saludar();')
+
+        assert output(capsys) == ["hola"]
+
+    def test_a_function_without_return_produces_nil(self, capsys):
+        run("fun nada() { 1 + 1; } print nada();")
+
+        assert output(capsys) == ["nil"]
+
+    def test_return_escapes_from_inside_a_loop(self, capsys):
+        run("""
+            fun count(n) {
+                while (n < 100) {
+                    if (n == 3) return n;
+                    n = n + 1;
+                }
+            }
+            print count(0);
+        """)
+
+        assert output(capsys) == ["3"]
+
+    def test_recursion(self, capsys):
+        run("""
+            fun fib(n) {
+                if (n <= 1) return n;
+                return fib(n - 2) + fib(n - 1);
+            }
+            print fib(10);
+        """)
+
+        assert output(capsys) == ["55"]
+
+    def test_functions_are_first_class_values(self, capsys):
+        run("fun sum(a, b) { return a + b; } var f = sum; print f(5, 2);")
+
+        assert output(capsys) == ["7"]
+
+    def test_wrong_arity_fails(self):
+        with pytest.raises(LoxRuntimeError):
+            run("fun f(a) { return a; } f(1, 2);")
+
+    def test_calling_a_non_function_fails(self):
+        with pytest.raises(LoxRuntimeError):
+            run("var x = 3; x();")
+
+    def test_each_call_gets_its_own_closure(self, capsys):
+        run("""
+            fun counter_factory() {
+                var count = 0;
+                fun counter() { count = count + 1; return count; }
+                return counter;
+            }
+            var a = counter_factory();
+            var b = counter_factory();
+            print a(); print a(); print b();
+        """)
+
+        assert output(capsys) == ["1", "2", "1"]
+
+
+class TestResolver:
+    def test_a_closure_keeps_the_scope_it_was_declared_in(self, capsys):
+        run("""
+            var a = "global";
+            {
+                fun showA() { print a; }
+                showA();
+                var a = "block";
+                showA();
+            }
+        """)
+
+        assert output(capsys) == ["global", "global"]
+
+    def test_shadowing_still_works(self, capsys):
+        run("""
+            var a = 1;
+            { var a = 2; { var a = 3; print a; } print a; }
+            print a;
+        """)
+
+        assert output(capsys) == ["3", "2", "1"]
+
+    def test_a_local_cannot_be_read_in_its_own_initializer(self):
+        with pytest.raises(LoxResolveError):
+            resolve('{ var a = "outer"; { var a = a; } }')
+
+    def test_a_global_can_be_read_in_its_own_initializer(self):
+        resolve('var a = a;')
+
+
+class TestNativeFunctions:
+    def test_clock_is_available(self, capsys):
+        run("print clock() > 0;")
+
+        assert output(capsys) == ["true"]

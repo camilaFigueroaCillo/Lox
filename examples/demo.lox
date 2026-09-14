@@ -1,0 +1,50 @@
+// Expressions and statements
+print 1 + 2 + 3;
+print 5 - 3 - 1;
+print "hola" + " " + "fiuba";
+print !true;
+print 3 >= 1;
+print nil;
+
+// State and scope
+var x = "global";
+{
+  var x = "block";
+  print x;
+}
+print x;
+
+// Control flow
+for (var i = 1; i <= 15; i = i + 1) {
+  if (i % 3 == 0 and i % 5 == 0) {
+    print "FizzBuzz!";
+  } else if (i % 3 == 0) {
+    print "Fizz";
+  } else if (i % 5 == 0) {
+    print "Buzz";
+  } else {
+    print i;
+  }
+}
+
+// Functions, recursion and closures
+fun fib(n) {
+  if (n <= 1) return n;
+  return fib(n - 2) + fib(n - 1);
+}
+print fib(10);
+
+fun counter_factory() {
+  var count = 0;
+  fun counter() {
+    count = count + 1;
+    return count;
+  }
+  return counter;
+}
+
+var counter_a = counter_factory();
+var counter_b = counter_factory();
+print counter_a();
+print counter_a();
+print counter_b();
