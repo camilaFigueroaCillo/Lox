@@ -3,9 +3,11 @@ from Scanner import Scanner
 
 if __name__ == "__main__":
     source = '''
-    fun foo(a, b) {
+    fun foo() {
         print "hola";
     }
+
+    print 1 + 2 + 3; 
     '''
     scanner = Scanner(source)
     tokens = scanner.scan()

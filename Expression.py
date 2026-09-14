@@ -9,6 +9,8 @@ class Literal(Expression):
         self.value = value
 
     def __str__(self):
+        if isinstance(self.value, str):
+            return f'Lit<"{self.value}">'
         return f"Lit<{self.value}>"
     
 

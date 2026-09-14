@@ -270,7 +270,7 @@ class Parser():
             if token.token_type in (TokenType.BANG_EQUAL, TokenType.EQUAL_EQUAL):
                 self.next()
                 right = self.parse_comparison()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right)
             else:
                 self.position -= 1
                 break
@@ -286,7 +286,7 @@ class Parser():
             if token.token_type in (TokenType.GREATER, TokenType.GREATER_EQUAL, TokenType.LESS, TokenType.LESS_EQUAL):
                 self.next()
                 right = self.parse_term()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right)
             else:
                 self.position -= 1
                 break
@@ -302,7 +302,7 @@ class Parser():
             if token.token_type in (TokenType.MINUS, TokenType.PLUS):
                 self.next()
                 right = self.parse_factor()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right)
             else:
                 self.position -= 1
                 break
@@ -318,7 +318,7 @@ class Parser():
             if token.token_type in (TokenType.SLASH, TokenType.STAR, TokenType.PERCENT):
                 self.next()
                 right = self.parse_unary()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right)
             else:
                 self.position -= 1
                 break
@@ -348,10 +348,7 @@ class Parser():
 
         while not self.last():
             if self.next().token_type == TokenType.LEFT_PAREN:
-                args = self.parse_arguments()
-                if not args:
-                    raise SyntaxError("Expected arguments for function call")
-                callee = Call(callee, args)
+                callee = Call(callee, self.parse_arguments())
             else:
                 self.position -= 1
                 break
@@ -360,6 +357,10 @@ class Parser():
 
     def parse_arguments(self) -> list[Expression]:
         self.next()
+
+        # `f()` is a valid call: there is nothing between the parentheses
+        if self.previous().token_type == TokenType.RIGHT_PAREN:
+            return []
 
         args = []
         while not self.last():
@@ -388,10 +389,10 @@ class Parser():
             return Literal(True)
 
         elif token.token_type == TokenType.NUMBER:
-            return Literal(token.raw_lexeme)
-        
+            return Literal(token.literal)
+
         elif token.token_type == TokenType.STRING:
-            return Literal('"' + token.literal + '"')
+            return Literal(token.literal)
         
         elif token.token_type == TokenType.NIL:
             return Literal(None)
