@@ -1,7 +1,7 @@
-from Statement import *
-from Token import Token
-from Expression import *
-from TokenType import TokenType
+from lox.parsing.Statement import *
+from lox.scanning.Token import Token
+from lox.parsing.Expression import *
+from lox.scanning.TokenType import TokenType
 
 class Parser():
     def __init__(self, tokens: list[Token]):
@@ -73,14 +73,16 @@ class Parser():
 
     # returnStmt     → "return" expression? ";" ;
     def parse_return_statement(self) -> Statement:
+        line = self.previous().line
+
         if self.next().token_type == TokenType.SEMICOLON:
-            return ReturnStatement()
+            return ReturnStatement(line=line)
         
         value = self.parse_expression()
         if self.next().token_type != TokenType.SEMICOLON:
             raise SyntaxError(f"Expected SEMICOLON, got `{self.previous()}` instead")
 
-        return ReturnStatement(value)
+        return ReturnStatement(value, line)
 
     # forStmt        → "for" "(" ( varDecl | expressionStmt | ";") expression? ";" expression? ")" statement ;
     def parse_for_statement(self) -> Statement:
@@ -159,8 +161,11 @@ class Parser():
 
         then_branch = self.parse_statement()
         else_branch = None
-        if self.next().token_type == TokenType.ELSE:
-            else_branch = self.parse_statement()
+        if not self.last():
+            if self.next().token_type == TokenType.ELSE:
+                else_branch = self.parse_statement()
+            else:
+                self.position -= 1
 
         return IfStatement(condition, then_branch, else_branch)
 
@@ -223,7 +228,7 @@ class Parser():
                     raise SyntaxError(f"Invalid assignment target: `{left}`")
                 self.next()
                 right = self.parse_assignment()
-                return Assignment(left.name, right)
+                return Assignment(left.name, right, token.line)
             else:
                 self.position -= 1
 
@@ -238,7 +243,7 @@ class Parser():
             if token.token_type == TokenType.OR:
                 self.next()
                 right = self.parse_logic_and()
-                left = Logic(left, token.token_type, right)
+                left = Logic(left, token.token_type, right, token.line)
             else:
                 self.position -= 1
                 break
@@ -254,7 +259,7 @@ class Parser():
             if token.token_type == TokenType.AND:
                 self.next()
                 right = self.parse_equality()
-                left = Logic(left, token.token_type, right)
+                left = Logic(left, token.token_type, right, token.line)
             else:
                 self.position -= 1
                 break
@@ -270,7 +275,7 @@ class Parser():
             if token.token_type in (TokenType.BANG_EQUAL, TokenType.EQUAL_EQUAL):
                 self.next()
                 right = self.parse_comparison()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right, token.line)
             else:
                 self.position -= 1
                 break
@@ -286,7 +291,7 @@ class Parser():
             if token.token_type in (TokenType.GREATER, TokenType.GREATER_EQUAL, TokenType.LESS, TokenType.LESS_EQUAL):
                 self.next()
                 right = self.parse_term()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right, token.line)
             else:
                 self.position -= 1
                 break
@@ -302,7 +307,7 @@ class Parser():
             if token.token_type in (TokenType.MINUS, TokenType.PLUS):
                 self.next()
                 right = self.parse_factor()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right, token.line)
             else:
                 self.position -= 1
                 break
@@ -318,7 +323,7 @@ class Parser():
             if token.token_type in (TokenType.SLASH, TokenType.STAR, TokenType.PERCENT):
                 self.next()
                 right = self.parse_unary()
-                return Binary(left, token.token_type, right)
+                left = Binary(left, token.token_type, right, token.line)
             else:
                 self.position -= 1
                 break
@@ -334,7 +339,7 @@ class Parser():
             if self.last():
                 raise SyntaxError(f"Expected expression after `{token.token_type}`, got nothing")
             right = self.parse_unary()
-            return Unary(token.token_type, right)
+            return Unary(token.token_type, right, token.line)
         
         return self.parse_call()
 
@@ -347,11 +352,9 @@ class Parser():
             raise SyntaxError("Expected primary expression for function call")
 
         while not self.last():
-            if self.next().token_type == TokenType.LEFT_PAREN:
-                args = self.parse_arguments()
-                if not args:
-                    raise SyntaxError("Expected arguments for function call")
-                callee = Call(callee, args)
+            token = self.next()
+            if token.token_type == TokenType.LEFT_PAREN:
+                callee = Call(callee, self.parse_arguments(), token.line)
             else:
                 self.position -= 1
                 break
@@ -360,6 +363,10 @@ class Parser():
 
     def parse_arguments(self) -> list[Expression]:
         self.next()
+
+        # `f()` is a valid call: there is nothing between the parentheses
+        if self.previous().token_type == TokenType.RIGHT_PAREN:
+            return []
 
         args = []
         while not self.last():
@@ -388,16 +395,16 @@ class Parser():
             return Literal(True)
 
         elif token.token_type == TokenType.NUMBER:
-            return Literal(token.raw_lexeme)
-        
+            return Literal(token.literal)
+
         elif token.token_type == TokenType.STRING:
-            return Literal('"' + token.literal + '"')
+            return Literal(token.literal)
         
         elif token.token_type == TokenType.NIL:
             return Literal(None)
         
         elif token.token_type == TokenType.IDENTIFIER:
-            return Variable(token.raw_lexeme)
+            return Variable(token.raw_lexeme, token.line)
 
         elif token.token_type == TokenType.LEFT_PAREN:
             self.next()

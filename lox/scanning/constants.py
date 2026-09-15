@@ -1,4 +1,4 @@
-from TokenType import TokenType
+from lox.scanning.TokenType import TokenType
 
 SINGLE_CHAR_TOKENS = {
     "(": TokenType.LEFT_PAREN,
@@ -11,6 +11,7 @@ SINGLE_CHAR_TOKENS = {
     "+": TokenType.PLUS,
     ";": TokenType.SEMICOLON,
     "*": TokenType.STAR,
+    "%": TokenType.PERCENT,
 }
 
 TWO_CHAR_TOKENS = {

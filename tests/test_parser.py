@@ -1,10 +1,10 @@
 import pytest
 
-from Parser import Parser
-from Token import Token
-from TokenType import TokenType
+from lox.parsing.Parser import Parser
+from lox.scanning.Token import Token
+from lox.scanning.TokenType import TokenType
 
-from Expression import (
+from lox.parsing.Expression import (
     Literal,
     Variable,
     Binary,
@@ -15,7 +15,7 @@ from Expression import (
     Call,
 )
 
-from Statement import (
+from lox.parsing.Statement import (
     PrintStatement,
     ExpressionStatement,
     BlockStatement,
@@ -52,7 +52,7 @@ def test_parse_number():
 
     assert isinstance(stmt, ExpressionStatement)
     assert isinstance(stmt.expression, Literal)
-    assert stmt.expression.value == "123"
+    assert stmt.expression.value == 123
 
 
 def test_parse_string():
@@ -64,7 +64,7 @@ def test_parse_string():
     expr = statements[0].expression
 
     assert isinstance(expr, Literal)
-    assert expr.value == '"hello"'
+    assert expr.value == "hello"
 
 
 def test_parse_true():
@@ -142,6 +142,50 @@ def test_parse_subtraction():
 
     assert isinstance(expr, Binary)
     assert expr.operator == TokenType.MINUS
+
+
+def test_subtraction_is_left_associative():
+    statements = parse(
+        token(TokenType.NUMBER, 5, "5"),
+        token(TokenType.MINUS, "-"),
+        token(TokenType.NUMBER, 3, "3"),
+        token(TokenType.MINUS, "-"),
+        token(TokenType.NUMBER, 1, "1"),
+        token(TokenType.SEMICOLON, ";"),
+    )
+
+    expr = statements[0].expression
+
+    # (5 - 3) - 1, not 5 - (3 - 1)
+    assert isinstance(expr, Binary)
+    assert expr.operator == TokenType.MINUS
+    assert isinstance(expr.right, Literal)
+    assert expr.right.value == 1
+
+    assert isinstance(expr.left, Binary)
+    assert expr.left.operator == TokenType.MINUS
+    assert expr.left.left.value == 5
+    assert expr.left.right.value == 3
+
+
+def test_division_is_left_associative():
+    statements = parse(
+        token(TokenType.NUMBER, 8, "8"),
+        token(TokenType.SLASH, "/"),
+        token(TokenType.NUMBER, 4, "4"),
+        token(TokenType.SLASH, "/"),
+        token(TokenType.NUMBER, 2, "2"),
+        token(TokenType.SEMICOLON, ";"),
+    )
+
+    expr = statements[0].expression
+
+    # (8 / 4) / 2, not 8 / (4 / 2)
+    assert isinstance(expr, Binary)
+    assert expr.right.value == 2
+    assert isinstance(expr.left, Binary)
+    assert expr.left.left.value == 8
+    assert expr.left.right.value == 4
 
 
 def test_parse_multiplication():
@@ -644,15 +688,18 @@ def test_parse_function_call():
     assert len(expr.arguments) == 2
 
 
-def test_function_call_requires_arguments():
+def test_parse_function_call_without_arguments():
+    statements = parse(
+        token(TokenType.IDENTIFIER, "foo", "foo"),
+        token(TokenType.LEFT_PAREN, "("),
+        token(TokenType.RIGHT_PAREN, ")"),
+        token(TokenType.SEMICOLON, ";"),
+    )
 
-    with pytest.raises(SyntaxError):
-        parse(
-            token(TokenType.IDENTIFIER, "foo", "foo"),
-            token(TokenType.LEFT_PAREN, "("),
-            token(TokenType.RIGHT_PAREN, ")"),
-            token(TokenType.SEMICOLON, ";"),
-        )
+    expr = statements[0].expression
+
+    assert isinstance(expr, Call)
+    assert expr.arguments == []
 
 
 def test_parse_function_declaration():

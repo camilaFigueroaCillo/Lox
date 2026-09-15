@@ -1,0 +1,17 @@
+fun repeat(text, times) {
+    var result = "";
+    for (var i = 0; i < times; i = i + 1) {
+        result = result + text;
+    }
+    return result;
+}
+
+var built = 0;
+for (var i = 0; i < 2000; i = i + 1) {
+    var line = repeat("lox", 100);
+    if (line != "lox") {
+        built = built + 1;
+    }
+}
+
+print built;

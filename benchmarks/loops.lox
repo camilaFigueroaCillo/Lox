@@ -1,0 +1,11 @@
+var total = 0;
+
+for (var i = 0; i < 500; i = i + 1) {
+    var j = 0;
+    while (j < 500) {
+        total = total + 1;
+        j = j + 1;
+    }
+}
+
+print total;
