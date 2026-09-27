@@ -45,6 +45,51 @@ Además, están las pruebas de la cátedra, que se bajan de [plox](https://githu
 python3 tests/test_plox.py
 ```
 
+## Implementación
+
+### Scanning
+
+En este módulo se realiza el escaneo en tokens de las sentencias. A nivel conceptual, se consideraron 4 tipos de tokens:
+
+- De un carácter (por ejemplo, `(`)
+- De uno o dos caracteres (es decir, un carácter que puede ser seguido por un igual para formar un token distinto, como `<` y `<=`)
+- Literales (números, strings e identificadores)
+- Keywords (and, if, or, var, entre otros)
+
+El `Scanner` realiza el tokenizado siguiendo esta organización. 
+
+Primero analiza si corresponde a un token de un carácter. De no ser así, revisa si es un token de uno o dos caracteres, y en ese caso, revisa el próximo carácter para determinar el token completo.
+
+Si no corresponde a uno de estos casos, se analiza si se trata de un comentario, salto de línea o demás. Luego, se analizan los strings, procesándolos por completo, y los números.
+
+Por último, si no es ninguna de las opciones anteriores, debe tratarse de un carácter alfabético y representar una keyword conocida, o será un identificador.
+
+Esta organización de los tokens permitió un código claro y modularizado que evita revisar caracteres con comportamiento similar a la hora de tokenizar uno por uno, y permite mantener el código del Scanner si, por ejemplo, se decidiera añadir un nuevo token de un carácter.
+
+### Parsing
+
+Se presenta un `Parser` de `expressions` y `statements` top-down, es decir, parte de los conceptos más complejos, adentrándose a los más simples. Sin embargo, a la hora de implementarlo, se fue construyendo y probando de forma incrementativa, bottom-up. 
+
+En primer lugar, se analizaron las expresiones primarias, similares a un caso base. Luego, se consideraron expresiones unarias, factores, términos, comparaciones, igualdades, condiciones lógicas y asignaciones. En estos casos, se plasmó en el código de forma similar a cómo se realizaría en papel, avanzando en la posición actual y tratando de introducirse en la recursividad, y retrocediendo si no era el camino correcto.
+
+Teniendo en cuenta el análisis de expresiones, los `statements` (return, print, if, for, while, declaraciones y bloques), se implementaron de forma similar, considerando cada statement en su forma más sencilla, antes de agregar la complejidad incrementalmente (por ejemplo, primero se implementó el `If Statement` sin cláusula else, y luego se agregó esta posibilidad).
+
+El último paso del `Parser` fue añadir las funciones y llamadas a las mismas, dada la mayor complejidad conceptual de las mismas. Además, agregar funcionalidad sobre el parser completo permitió evaluar la legibilidad del código de cara a las nuevas funcionalidades a agregar para la segunda entrega y realizar los ajustes necesarios.
+
+### Análisis
+
+Para mantener en el intérprete contexto sobre la distancia de las variables a su scope de definición, se implementó el `Resolver`. Se pensó el estado global como una pila lógica de scopes, sobre la cual se apila al entrar a un bloque (conteniendo ifs, whiles y fors) o cuando se definen los parámetros de una función.
+
+Nuevamente, el planteo fue incremental y se separaron conceptualmente las expresiones de los statements, para mayor claridad, con un matcheo manual en lugar de un mecanismo de dispatch más abstracto.
+
+### Runtime
+
+Por último, se implementó un `Intérprete` que ejecuta el árbol armado. Se posee un `Environment`, que almacena el estado de los distintos scopes, separando acceso al scope actual de acceso a scopes anteriores, información que el Intérprete recibe del Resolver. Análogamente a pasos anteriores, se separó a la hora de implementar la ejecución de `expressions` de la de `statements`, y las funciones fueron el último paso. 
+
+En este caso, también se optó por realizar la evaluación de `expressions`/`statements` con un matcheo manual por legibilidad del código y consistencia con el `Parser` y el `Resolver`.
+
+Además, se implementó la clase `Function` que permite abstraer esta lógica más completa y permite agregar de forma sencilla funciones nativas del lenguaje, como `Clock`, que retorna la hora.
+
 ## Benchmarks
 
 ```bash
@@ -101,7 +146,7 @@ Se evaluaron programas con llamadas a múltiples funciones, bucles anidados, dis
 ### Análisis
 Los resultados muestran un comportamiento estable entre ejecuciones. En los benchmarks de mayor carga, `jlox` y `rlox`presentan tiempos de ejecución inferiores a la solución propuesta, mientras que esta implementación obtiene tiempos inferiores a `plox` en la mayoría de los casos.
 
-En el caso de `rlox`, **Rust** es un lenguaje diseñado para ofrecer un alto rendimiento con bajo overhead. Por otro lado, la ejecución sobre la JVM en `jlox` también permite aprovechar ciertas optimizaciones durante el tiempo de ejecución. Estos factores pueden contribuir al mejor rendimiento de estas implementaciones en determinados benchmarks. 
+En el caso de `rlox`, **Rust** es un lenguaje diseñado para ofrecer un alto rendimiento con bajo overhead. Por otro lado, la ejecución sobre la JVM en `jlox` también permite aprovechar ciertas optimizaciones durante el tiempo de ejecución. Estos factores pueden contribuir al mejor rendimiento de estas implementaciones en determinados benchmarks.
 
 Una posible fuente de overhead en la implementación de Python es el mecanismo utilizado para despachar los distintos tipos de nodos del AST. En particular, se utiliza `isinstance` para determinar el tipo de cada nodo, en lugar de `@singledispatchmethod`. 
 
