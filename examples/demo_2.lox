@@ -1,0 +1,109 @@
+fun make_multiplier(factor) {
+    fun multiply(x) {
+        return x * factor;
+    }
+
+    return multiply;
+}
+
+fun is_prime(n) {
+    if (n < 2) {
+        return false;
+    }
+
+    var divisor = 2;
+
+    while (divisor * divisor <= n) {
+        if (n % divisor == 0) {
+            return false;
+        }
+
+        divisor = divisor + 1;
+    }
+
+    return true;
+}
+
+fun count_primes(limit) {
+    var count = 0;
+    var i = 2;
+
+    while (i <= limit) {
+        if (is_prime(i)) {
+            count = count + 1;
+        }
+
+        i = i + 1;
+    }
+
+    return count;
+}
+
+fun fibonacci(n) {
+    if (n <= 1) {
+        return n;
+    }
+
+    return fibonacci(n - 1) + fibonacci(n - 2);
+}
+
+fun process_range(start, end, transform) {
+    var total = 0;
+    var i = start;
+
+    while (i <= end) {
+        var value = transform(i);
+
+        if (value % 2 == 0) {
+            total = total + value;
+        } else {
+            total = total + value * 2;
+        }
+
+        i = i + 1;
+    }
+
+    return total;
+}
+
+fun weighted_score(n) {
+    var total = 0;
+    var i = 1;
+
+    while (i <= n) {
+        if (i % 3 == 0) {
+            total = total + i * 3;
+        } else if (i % 5 == 0) {
+            total = total + i * 5;
+        } else {
+            total = total + i;
+        }
+
+        i = i + 1;
+    }
+
+    return total;
+}
+
+fun main() {
+    var multiplier = make_multiplier(7);
+
+    var transformed = process_range(1, 10000, multiplier);
+    var primes = count_primes(5000);
+    var score = weighted_score(100000);
+
+    var fib_total = 0;
+    var i = 0;
+
+    while (i < 25) {
+        fib_total = fib_total + fibonacci(i);
+        i = i + 1;
+    }
+
+    print transformed;
+    print primes;
+    print score;
+    print fib_total;
+}
+
+main();

@@ -1,0 +1,29 @@
+fun sum_to(n) {
+    var total = 0;
+    for (var i = 1; i <= n; i = i + 1) {
+        total = total + i;
+    }
+    return total;
+}
+
+fun sum_squares(n) {
+    var total = 0;
+    for (var i = 1; i <= n; i = i + 1) {
+        total = total + i * i;
+    }
+    return total;
+}
+
+fun count_divisible(n, divisor) {
+    var count = 0;
+    for (var i = 1; i <= n; i = i + 1) {
+        if (i % divisor == 0) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+print sum_to(100000);
+print sum_squares(50000);
+print count_divisible(1000000, 7);
