@@ -1,0 +1,55 @@
+fun calculate_discount(subtotal) {
+    if (subtotal >= 50000) {
+        return subtotal * 0.15;
+    }
+
+    if (subtotal >= 20000) {
+        return subtotal * 0.10;
+    }
+
+    if (subtotal >= 10000) {
+        return subtotal * 0.05;
+    }
+
+    return 0;
+}
+
+fun process_order(price, quantity) {
+    var subtotal = price * quantity;
+    var discount = calculate_discount(subtotal);
+    var taxable = subtotal - discount;
+    var tax = taxable * 0.21;
+
+    return taxable + tax;
+}
+
+fun process_day(orders) {
+    var total = 0;
+    var order = 1;
+
+    while (order <= orders) {
+        var price = 1000 + (order % 10) * 750;
+        var quantity = 1 + (order % 5);
+
+        total = total + process_order(price, quantity);
+        order = order + 1;
+    }
+
+    return total;
+}
+
+fun process_month(days) {
+    var total = 0;
+    var day = 1;
+
+    while (day <= days) {
+        total = total + process_day(500);
+        day = day + 1;
+    }
+
+    return total;
+}
+
+var monthly_revenue = process_month(30);
+
+print monthly_revenue;

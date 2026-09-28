@@ -1,0 +1,33 @@
+fun add(a, b) {
+    return a + b;
+}
+
+fun sub(a, b) {
+    return a - b;
+}
+
+fun mul(a, b) {
+    return a * b;
+}
+
+fun calculate(x) {
+    var a = add(x, 10);
+    var b = sub(a, 3);
+    var c = mul(b, 2);
+
+    return c;
+}
+
+fun benchmark(n) {
+    var total = 0;
+    var i = 0;
+
+    while (i < n) {
+        total = total + calculate(i);
+        i = i + 1;
+    }
+
+    return total;
+}
+
+print benchmark(1000000);
