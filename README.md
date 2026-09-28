@@ -142,6 +142,20 @@ Se evaluaron programas con llamadas a múltiples funciones, bucles anidados, dis
 | 3-minsky.lox        | 0.019s  | 0.033s  | 0.151s  | 0.041s  |
 | 4-fizzbuzz.lox        | 0.22s  | 0.028s  | 0.158s  | 0.040s  |
 
+### Gráficas
+
+![Mejores tiempos por benchmark](graphs/mejores_tiempos.png)
+
+![Mejores tiempos por benchmark](graphs/mejores_mayores_tiempos.png)
+
+![Mejores tiempos por benchmark](graphs/mejores_tiempos_catedra.png)
+
+![Tiempos promedio por benchmark](graphs/tiempos_promedio.png)
+
+![Tiempos promedio por benchmark](graphs/promedios_mayores_tiempos.png)
+
+![Tiempos promedio por benchmark](graphs/promedios_tiempos_catedra.png)
+
 
 ### Análisis
 Los resultados muestran un comportamiento estable entre ejecuciones. En los benchmarks de mayor carga, `jlox` y `rlox`presentan tiempos de ejecución inferiores a la solución propuesta, mientras que esta implementación obtiene tiempos inferiores a `plox` en la mayoría de los casos.
