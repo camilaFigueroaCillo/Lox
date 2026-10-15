@@ -2,6 +2,7 @@ from typing import Any
 
 from lox.runtime.Environment import Environment
 from lox.Errors import LoxRuntimeError
+from lox.Values import is_equal, is_number, is_string, is_truthy, stringify
 from lox.parsing.Expression import (
     Assignment,
     Binary,
@@ -49,7 +50,7 @@ class Interpreter():
                 self.evaluate(statement.expression)
 
             case PrintStatement():
-                print(self.stringify(self.evaluate(statement.expression)))
+                print(stringify(self.evaluate(statement.expression)))
 
             case VarDeclarationStatement():
                 value = None
@@ -61,13 +62,13 @@ class Interpreter():
                 self.execute_block(statement.statements, Environment(enclosing=self.environment))
 
             case IfStatement():
-                if self.is_truthy(self.evaluate(statement.condition)):
+                if is_truthy(self.evaluate(statement.condition)):
                     self.execute(statement.then_branch)
                 elif statement.else_branch is not None:
                     self.execute(statement.else_branch)
 
             case WhileStatement():
-                while self.is_truthy(self.evaluate(statement.condition)):
+                while is_truthy(self.evaluate(statement.condition)):
                     self.execute(statement.body)
 
             case FunDeclarationStatement():
@@ -143,7 +144,7 @@ class Interpreter():
                 return -right
 
             case TokenType.BANG:
-                return not self.is_truthy(right)
+                return not is_truthy(right)
 
         raise LoxRuntimeError(f"Unknown unary operator: {expression.operator}", expression.line)
 
@@ -154,15 +155,15 @@ class Interpreter():
         operator = expression.operator
 
         if operator == TokenType.PLUS:
-            if self.is_number(left, right) or self.is_string(left, right):
+            if is_number(left, right) or is_string(left, right):
                 return left + right
             raise LoxRuntimeError("Operands must be two numbers or two strings.", expression.line)
 
         if operator == TokenType.EQUAL_EQUAL:
-            return self.is_equal(left, right)
+            return is_equal(left, right)
 
         if operator == TokenType.BANG_EQUAL:
-            return not self.is_equal(left, right)
+            return not is_equal(left, right)
 
         self.check_number_operands(expression.line, left, right)
 
@@ -194,10 +195,10 @@ class Interpreter():
         left = self.evaluate(expression.left)
 
         if expression.operator == TokenType.OR:
-            if self.is_truthy(left):
+            if is_truthy(left):
                 return left
         else:
-            if not self.is_truthy(left):
+            if not is_truthy(left):
                 return left
 
         return self.evaluate(expression.right)
@@ -217,37 +218,10 @@ class Interpreter():
         return callee.call(self, arguments)
 
 
-    def is_truthy(self, value: Any) -> bool:
-        if value is None:
-            return False
-        if isinstance(value, bool):
-            return value
-        return True
-
-    def is_equal(self, left: Any, right: Any) -> bool:
-        if isinstance(left, bool) or isinstance(right, bool):
-            return left is right
-        return left == right
-
-    def is_number(self, *values: Any) -> bool:
-        return all(isinstance(value, float) and not isinstance(value, bool) for value in values)
-
-    def is_string(self, *values: Any) -> bool:
-        return all(isinstance(value, str) for value in values)
-
     def check_number_operands(self, line: int | None, *values: Any) -> None:
-        if self.is_number(*values):
+        if is_number(*values):
             return
 
         if len(values) == 1:
             raise LoxRuntimeError("Operand must be a number.", line)
         raise LoxRuntimeError("Operands must be numbers.", line)
-
-    def stringify(self, value: Any) -> str:
-        if value is None:
-            return "nil"
-
-        if isinstance(value, bool):
-            return "true" if value else "false"
-
-        return str(value)

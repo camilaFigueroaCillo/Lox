@@ -24,6 +24,23 @@ Para ejecutar un archivo:
 python3 -m lox examples/demo.lox
 ```
 
+Con `--bytecode` el mismo programa se compila a bytecode y se ejecuta en una VM, en vez de recorrer el árbol:
+
+```bash
+python3 -m lox --bytecode examples/demo.lox
+```
+
+Agregando `--debug` se ve el chunk generado y el stack instrucción por instrucción:
+
+```
+$ python3 -m lox --bytecode --debug suma.lox
+== COMPILETIME ==
+0000| OP_CONSTANT<1.0>
+0002| OP_CONSTANT<2.0>
+0004| OP_ADD
+...
+```
+
 Sin argumentos abre un REPL, donde el estado se mantiene entre líneas:
 
 ```
