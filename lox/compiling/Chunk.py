@@ -7,6 +7,11 @@ MAX_CONSTANTS = 256
 
 OPERAND_COUNT = {
     OpCode.OP_CONSTANT: 1,
+    OpCode.OP_DEFINE_GLOBAL: 1,
+    OpCode.OP_GET_GLOBAL: 1,
+    OpCode.OP_SET_GLOBAL: 1,
+    OpCode.OP_GET_LOCAL: 1,
+    OpCode.OP_SET_LOCAL: 1,
 }
 
 class Chunk():
@@ -32,14 +37,26 @@ class Chunk():
         opcode = OpCode(self.bytes[offset])
         operands = OPERAND_COUNT.get(opcode, 0)
 
-        if opcode == OpCode.OP_CONSTANT:
+        if opcode in (
+            OpCode.OP_CONSTANT,
+            OpCode.OP_DEFINE_GLOBAL,
+            OpCode.OP_GET_GLOBAL,
+            OpCode.OP_SET_GLOBAL,
+        ):
             index = self.bytes[offset + 1]
             text = f"{opcode}<{stringify(self.constants[index])}>"
+        elif opcode in (
+            OpCode.OP_GET_LOCAL,
+            OpCode.OP_SET_LOCAL,
+        ):
+            slot = self.bytes[offset + 1]
+            text = f"{opcode}<{slot}>"
+
         else:
             text = str(opcode)
 
         return text, offset + 1 + operands
-
+    
     def disassemble(self) -> list[str]:
         listing = []
         offset = 0

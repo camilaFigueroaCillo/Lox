@@ -12,6 +12,7 @@ class VM():
         self.chunk: Chunk | None = None
         self.trace = trace
         self.traced: list[str] = []
+        self.globals = {}
 
     def push(self, value: Any) -> None:
         self.stack.append(value)
@@ -111,6 +112,32 @@ class VM():
 
                 case OpCode.OP_POP:
                     self.pop()
+
+                case OpCode.OP_DEFINE_GLOBAL:
+                    name = self.read_constant()
+                    self.globals[name] = self.pop()
+
+                case OpCode.OP_GET_GLOBAL:
+                    name = self.read_constant()
+                    if name not in self.globals:
+                        raise LoxRuntimeError(f"Undefined variable '{name}'.", self.current_line())
+                    self.push(self.globals[name])
+
+                case OpCode.OP_SET_GLOBAL:
+                    name = self.read_constant()
+
+                    if name not in self.globals:
+                        raise LoxRuntimeError(f"Undefined variable '{name}'.", self.current_line())
+
+                    self.globals[name] = self.stack[-1]
+
+                case OpCode.OP_GET_LOCAL:
+                    slot = self.read_byte()
+                    self.push(self.stack[slot])
+
+                case OpCode.OP_SET_LOCAL:
+                    slot = self.read_byte()
+                    self.stack[slot] = self.stack[-1]
 
                 case OpCode.OP_RETURN:
                     return

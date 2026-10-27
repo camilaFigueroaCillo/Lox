@@ -17,7 +17,12 @@ class OpCode(IntEnum):
     OP_LESS = 13
     OP_PRINT = 14
     OP_POP = 15
-    OP_RETURN = 16
+    OP_DEFINE_GLOBAL = 16
+    OP_GET_GLOBAL = 17
+    OP_SET_GLOBAL = 18
+    OP_GET_LOCAL = 19
+    OP_SET_LOCAL = 20
+    OP_RETURN = 21
 
     def __str__(self) -> str:
         return self.name

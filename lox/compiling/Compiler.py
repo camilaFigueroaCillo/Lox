@@ -1,9 +1,12 @@
 from enum import IntEnum
+from operator import index
 
 from lox.compiling.Chunk import Chunk, MAX_CONSTANTS
 from lox.compiling.OpCode import OpCode
 from lox.scanning.Token import Token
 from lox.scanning.TokenType import TokenType
+from lox.compiling.CompilerContext import Local
+from lox.compiling.CompilerContext import CompilerContext
 
 class Precedence(IntEnum):
     NONE = 0
@@ -23,6 +26,7 @@ class Compiler():
         self.tokens = tokens
         self.position = 0
         self.chunk = Chunk()
+        self.context = CompilerContext()
 
         self.rules = {
             TokenType.LEFT_PAREN: (self.grouping, None, Precedence.NONE),
@@ -42,6 +46,7 @@ class Compiler():
             TokenType.STRING: (self.string, None, Precedence.NONE),
             TokenType.TRUE: (self.literal, None, Precedence.NONE),
             TokenType.FALSE: (self.literal, None, Precedence.NONE),
+            TokenType.IDENTIFIER: (self.variable, None, Precedence.NONE),
             TokenType.NIL: (self.literal, None, Precedence.NONE),
         }
 
@@ -96,6 +101,10 @@ class Compiler():
     def statement(self) -> None:
         if self.match(TokenType.PRINT):
             self.print_statement()
+        elif self.match(TokenType.VAR):
+            self.var_declaration()
+        elif self.match(TokenType.LEFT_BRACE):
+            self.block_statement()
         else:
             self.expression_statement()
 
@@ -104,6 +113,46 @@ class Compiler():
         self.expression()
         self.consume(TokenType.SEMICOLON, "Expected ';' after value.")
         self.emit(OpCode.OP_PRINT, line)
+
+    def var_declaration(self) -> None:
+        name_token = self.consume(TokenType.IDENTIFIER, "Expected variable name.")
+        name = name_token.raw_lexeme
+
+        if self.match(TokenType.EQUAL):
+            self.expression()
+        else:
+            self.emit(OpCode.OP_NIL, name_token.line)
+
+        self.consume(TokenType.SEMICOLON, "Expected ';' after variable declaration.")
+        
+        index = self.chunk.add_constant(name)
+
+        if index >= MAX_CONSTANTS:
+            raise SyntaxError(
+                f"[line {name_token.line}] Too many constants in one chunk."
+            )
+
+        self.emit(OpCode.OP_DEFINE_GLOBAL, name_token.line)
+        self.emit(index, name_token.line)
+
+    def block_statement(self) -> None:
+        self.context.begin_scope()
+
+        while (
+            not self.check(TokenType.RIGHT_BRACE)
+            and not self.is_at_end()
+        ):
+            self.statement()
+
+        self.consume(
+            TokenType.RIGHT_BRACE,
+            "Expected '}' after block."
+        )
+
+        count = self.context.end_scope()
+
+        for _ in range(count):
+            self.emit(OpCode.OP_POP)
 
     def expression_statement(self) -> None:
         line = self.peek().line
@@ -132,6 +181,53 @@ class Compiler():
 
     def string(self) -> None:
         self.emit_constant(self.previous().literal)
+
+    def variable(self) -> None:
+        name = self.previous()
+        identifier = name.raw_lexeme
+
+        resolved = self.context.resolve_local(identifier)
+
+        if resolved is not None:
+            slot, local = resolved
+
+            if not local.initialized:
+                raise SyntaxError(
+                    f"[line {name.line}] Can't read local variable "
+                    "in its own initializer."
+                )
+
+            if self.match(TokenType.EQUAL):
+                self.expression()
+                self.emit(OpCode.OP_SET_LOCAL, name.line)
+                self.emit(slot, name.line)
+            else:
+                self.emit(OpCode.OP_GET_LOCAL, name.line)
+                self.emit(slot, name.line)
+
+            return
+
+        # La variable no es local: se trata como global.
+        if self.match(TokenType.EQUAL):
+            self.expression()
+
+            index = self.chunk.add_constant(identifier)
+            if index >= MAX_CONSTANTS:
+                raise SyntaxError(
+                    f"[line {name.line}] Too many constants in one chunk."
+                )
+
+            self.emit(OpCode.OP_SET_GLOBAL, name.line)
+            self.emit(index, name.line)
+        else:
+            index = self.chunk.add_constant(identifier)
+            if index >= MAX_CONSTANTS:
+                raise SyntaxError(
+                    f"[line {name.line}] Too many constants in one chunk."
+                )
+
+            self.emit(OpCode.OP_GET_GLOBAL, name.line)
+            self.emit(index, name.line)
 
     def literal(self) -> None:
         match self.previous().token_type:
@@ -187,3 +283,9 @@ class Compiler():
             case TokenType.LESS_EQUAL:
                 self.emit(OpCode.OP_GREATER, line)
                 self.emit(OpCode.OP_NOT, line)
+
+    def is_local(self, identifier: str) -> bool:
+        for local in reversed(self.context.locals):
+            if local.name == identifier:
+                return True
+        return False
