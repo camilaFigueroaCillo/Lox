@@ -3,10 +3,10 @@ class Local:
         self.name = name
         self.depth = depth
         self.initialized = False
+        self.is_captured = False
 
     def __repr__(self):
-        return f"{self.name}"
-
+        return self.name
 
 class CompilerContext:
     def __init__(self):
@@ -16,14 +16,17 @@ class CompilerContext:
     def begin_scope(self):
         self.scope_depth += 1
 
-    def end_scope(self):
+    def end_scope(self) -> list[Local]:
         self.scope_depth -= 1
+        removed = []
 
-        vars_removed = 0
-        while self.locals and self.locals[-1].depth > self.scope_depth:
-            vars_removed += 1
-            self.locals.pop()
-        return vars_removed
+        while (
+            self.locals
+            and self.locals[-1].depth > self.scope_depth
+        ):
+            removed.append(self.locals.pop())
+
+        return removed
 
     def declare(self, name: str) -> None:
         if self.scope_depth == 0:

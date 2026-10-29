@@ -1,6 +1,9 @@
 from enum import IntEnum
 from operator import index
 
+
+from lox.compiling.UpvalueDescriptor import UpvalueDescriptor
+from lox.compiling.Function import Function
 from lox.compiling.Chunk import Chunk, MAX_CONSTANTS
 from lox.compiling.OpCode import OpCode
 from lox.scanning.Token import Token
@@ -22,14 +25,20 @@ class Precedence(IntEnum):
     PRIMARY = 10
 
 class Compiler():
-    def __init__(self, tokens: list[Token]):
+    def __init__(self, tokens: list[Token], position: int = 0, function: Function | None = None, enclosing: 'Compiler | None' = None,): 
         self.tokens = tokens
-        self.position = 0
-        self.chunk = Chunk()
+        self.position = position
+        self.function = function
+        self.enclosing = enclosing
+
+        self.chunk = function.chunk if function is not None else Chunk()
+
         self.context = CompilerContext()
 
+        if function is not None:
+            self.context.begin_scope()
+
         self.rules = {
-            TokenType.LEFT_PAREN: (self.grouping, None, Precedence.NONE),
             TokenType.MINUS: (self.unary, self.binary, Precedence.TERM),
             TokenType.PLUS: (None, self.binary, Precedence.TERM),
             TokenType.SLASH: (None, self.binary, Precedence.FACTOR),
@@ -48,14 +57,29 @@ class Compiler():
             TokenType.FALSE: (self.literal, None, Precedence.NONE),
             TokenType.IDENTIFIER: (self.variable, None, Precedence.NONE),
             TokenType.NIL: (self.literal, None, Precedence.NONE),
+            TokenType.LEFT_PAREN: (self.grouping, self.call, Precedence.CALL)
         }
 
     def compile(self) -> Chunk:
         while not self.is_at_end():
             self.statement()
 
+        self.emit(OpCode.OP_NIL)
         self.emit(OpCode.OP_RETURN)
+
         return self.chunk
+
+    def compile_function_body(self) -> None:
+        while (not self.check(TokenType.RIGHT_BRACE) and not self.is_at_end()):
+            self.statement()
+
+        closing_brace = self.consume(
+            TokenType.RIGHT_BRACE,
+            "Expected '}' after function body.",
+        )
+
+        self.emit(OpCode.OP_NIL, closing_brace.line)
+        self.emit(OpCode.OP_RETURN, closing_brace.line)
 
     def peek(self) -> Token:
         return self.tokens[self.position]
@@ -98,6 +122,79 @@ class Compiler():
         self.emit(OpCode.OP_CONSTANT, line)
         self.emit(index, line)
 
+    def emit_jump(self, opcode: OpCode, line: int | None = None) -> int:
+        self.emit(opcode, line)
+        self.emit(0xFF, line)
+        self.emit(0xFF, line)
+
+        return len(self.chunk.bytes) - 2
+    
+    def emit_loop(self, loop_start: int, line: int | None = None) -> None:
+        self.emit(OpCode.OP_LOOP, line)
+
+        offset = len(self.chunk.bytes) - loop_start + 2
+
+        if offset > 0xFFFF:
+            raise SyntaxError(f"[line {self.previous().line}] Loop body too large.")
+
+        self.emit((offset >> 8) & 0xFF, line)
+        self.emit(offset & 0xFF, line)
+
+    def patch_jump(self, offset: int) -> None:
+        jump = len(self.chunk.bytes) - offset - 2
+
+        if jump > 0xFFFF:
+            raise SyntaxError(f"[line {self.previous().line}] Too much code to jump over.")
+
+        self.chunk.bytes[offset] = (jump >> 8) & 0xFF
+        self.chunk.bytes[offset + 1] = jump & 0xFF
+
+    def add_upvalue(self, index: int, is_local: bool) -> int:
+        assert self.function is not None
+
+        for i, upvalue in enumerate(self.function.upvalues):
+            if upvalue.index == index and upvalue.is_local == is_local:
+                return i
+
+        if len(self.function.upvalues) >= 256:
+            raise SyntaxError(
+                f"[line {self.previous().line}] Too many closure variables."
+            )
+
+        self.function.upvalues.append(
+            UpvalueDescriptor(index=index, is_local=is_local)
+        )
+
+        return len(self.function.upvalues) - 1
+    
+    def resolve_upvalue(self, name: str) -> int | None:
+        if self.enclosing is None:
+            return None
+
+        resolved = self.enclosing.context.resolve_local(name)
+
+        if resolved is not None:
+            local_index, local = resolved
+
+            if not local.initialized:
+                raise SyntaxError(
+                    f"[line {self.previous().line}] "
+                    "Can't read local variable in its own initializer."
+                )
+
+            local.is_captured = True
+            return self.add_upvalue(local_index, is_local=True)
+
+        enclosing_upvalue = self.enclosing.resolve_upvalue(name)
+
+        if enclosing_upvalue is not None:
+            return self.add_upvalue(
+                enclosing_upvalue,
+                is_local=False,
+            )
+
+        return None
+
     def statement(self) -> None:
         if self.match(TokenType.PRINT):
             self.print_statement()
@@ -105,6 +202,16 @@ class Compiler():
             self.var_declaration()
         elif self.match(TokenType.LEFT_BRACE):
             self.block_statement()
+        elif self.match(TokenType.IF):
+            self.if_statement()
+        elif self.match(TokenType.WHILE):
+            self.while_statement()
+        elif self.match(TokenType.FOR):
+            self.for_statement()
+        elif self.match(TokenType.FUN):
+            self.function_declaration()
+        elif self.match(TokenType.RETURN):
+            self.return_statement()
         else:
             self.expression_statement()
 
@@ -117,6 +224,22 @@ class Compiler():
     def var_declaration(self) -> None:
         name_token = self.consume(TokenType.IDENTIFIER, "Expected variable name.")
         name = name_token.raw_lexeme
+
+        if self.context.scope_depth > 0:
+            self.context.declare(name)
+
+            if self.match(TokenType.EQUAL):
+                self.expression()
+            else:
+                self.emit(OpCode.OP_NIL, name_token.line)
+
+            self.consume(
+                TokenType.SEMICOLON,
+                "Expected ';' after variable declaration.",
+            )
+
+            self.context.mark_initialized()
+            return
 
         if self.match(TokenType.EQUAL):
             self.expression()
@@ -149,10 +272,220 @@ class Compiler():
             "Expected '}' after block."
         )
 
-        count = self.context.end_scope()
+        removed = self.context.end_scope()
 
-        for _ in range(count):
-            self.emit(OpCode.OP_POP)
+        for local in removed:
+            if local.is_captured:
+                self.emit(OpCode.OP_CLOSE_UPVALUE)
+            else:
+                self.emit(OpCode.OP_POP)
+
+    def if_statement(self) -> None:
+        line = self.previous().line
+
+        self.consume(TokenType.LEFT_PAREN, "Expected '(' after 'if'.")
+        self.expression()
+        self.consume(TokenType.RIGHT_PAREN, "Expected ')' after condition.")
+
+        then_jump = self.emit_jump(OpCode.OP_JUMP_IF_FALSE, line)
+
+        self.emit(OpCode.OP_POP, line)
+        self.statement()
+
+        if self.match(TokenType.ELSE):
+            else_jump = self.emit_jump(OpCode.OP_JUMP, line)
+
+            self.patch_jump(then_jump)
+            self.emit(OpCode.OP_POP, line)
+
+            self.statement()
+
+            self.patch_jump(else_jump)
+        else:
+            self.patch_jump(then_jump)
+            self.emit(OpCode.OP_POP, line)
+
+    def while_statement(self) -> None:
+        line = self.previous().line
+
+        loop_start = len(self.chunk.bytes)
+
+        self.consume(
+            TokenType.LEFT_PAREN,
+            "Expected '(' after 'while'.",
+        )
+
+        self.expression()
+
+        self.consume(
+            TokenType.RIGHT_PAREN,
+            "Expected ')' after condition.",
+        )
+
+        exit_jump = self.emit_jump(
+            OpCode.OP_JUMP_IF_FALSE,
+            line,
+        )
+
+        self.emit(OpCode.OP_POP, line)
+        self.statement()
+
+        self.emit_loop(loop_start, line)
+        self.patch_jump(exit_jump)
+        self.emit(OpCode.OP_POP, line)
+
+    def for_statement(self) -> None:
+        line = self.previous().line
+
+        self.consume(
+            TokenType.LEFT_PAREN,
+            "Expected '(' after 'for'.",
+        )
+
+        if self.match(TokenType.SEMICOLON):
+            pass
+        elif self.match(TokenType.VAR):
+            self.var_declaration()
+        else:
+            self.expression_statement()
+
+        loop_start = len(self.chunk.bytes)
+        exit_jump = None
+
+        if not self.match(TokenType.SEMICOLON):
+            self.expression()
+
+            self.consume(
+                TokenType.SEMICOLON,
+                "Expected ';' after loop condition.",
+            )
+
+            exit_jump = self.emit_jump(
+                OpCode.OP_JUMP_IF_FALSE,
+                line,
+            )
+
+            self.emit(OpCode.OP_POP, line)
+
+        if not self.match(TokenType.RIGHT_PAREN):
+            body_jump = self.emit_jump(
+                OpCode.OP_JUMP,
+                line,
+            )
+
+            increment_start = len(self.chunk.bytes)
+
+            self.expression()
+            self.emit(OpCode.OP_POP, line)
+
+            self.consume(
+                TokenType.RIGHT_PAREN,
+                "Expected ')' after for clauses.",
+            )
+
+            self.emit_loop(loop_start, line)
+            loop_start = increment_start
+            self.patch_jump(body_jump)
+
+        self.statement()
+        self.emit_loop(loop_start, line)
+
+        if exit_jump is not None:
+            self.patch_jump(exit_jump)
+            self.emit(OpCode.OP_POP, line)
+
+    def function_declaration(self) -> None:
+        line = self.previous().line
+
+        name_token = self.consume(
+            TokenType.IDENTIFIER,
+            "Expected function name.",
+        )
+        name = name_token.raw_lexeme
+
+        self.consume(
+            TokenType.LEFT_PAREN,
+            "Expected '(' after function name.",
+        )
+
+        parameters: list[Token] = []
+
+        if not self.check(TokenType.RIGHT_PAREN):
+            while True:
+                if len(parameters) >= 255:
+                    raise SyntaxError(
+                        f"[line {self.peek().line}] "
+                        "Can't have more than 255 parameters."
+                    )
+
+                parameter = self.consume(
+                    TokenType.IDENTIFIER,
+                    "Expected parameter name.",
+                )
+                parameters.append(parameter)
+
+                if not self.match(TokenType.COMMA):
+                    break
+
+        self.consume(
+            TokenType.RIGHT_PAREN,
+            "Expected ')' after parameters.",
+        )
+
+        self.consume(
+            TokenType.LEFT_BRACE,
+            "Expected '{' before function body.",
+        )
+
+        function = Function(name)
+        function.arity = len(parameters)
+
+        function_compiler = Compiler(
+            self.tokens,
+            position=self.position,
+            function=function,
+            enclosing=self,
+        )
+
+        for parameter in parameters:
+            function_compiler.context.declare(
+                parameter.raw_lexeme
+            )
+            function_compiler.context.mark_initialized()
+
+        function_compiler.compile_function_body()
+
+        self.position = function_compiler.position
+        function_index = self.chunk.add_constant(function)
+
+        if function_index >= MAX_CONSTANTS:
+            raise SyntaxError(
+                f"[line {name_token.line}] Too many constants in one chunk."
+            )
+
+        self.emit(OpCode.OP_CLOSURE, name_token.line)
+        self.emit(function_index, name_token.line)
+
+        for upvalue in function.upvalues:
+            self.emit(1 if upvalue.is_local else 0, name_token.line)
+            self.emit(upvalue.index, name_token.line)
+
+        name_index = self.chunk.add_constant(name)
+
+        if name_index >= MAX_CONSTANTS:
+            raise SyntaxError(f"[line {name_token.line}] Too many constants in one chunk.")
+
+        self.emit(OpCode.OP_DEFINE_GLOBAL, name_token.line)
+        self.emit(name_index, name_token.line)
+
+    def return_statement(self) -> None:
+        if self.match(TokenType.SEMICOLON):
+            self.emit(OpCode.OP_NIL)
+        else:
+            self.expression()
+            self.consume(TokenType.SEMICOLON, "Expected ';' after return value.")
+
+        self.emit(OpCode.OP_RETURN)
 
     def expression_statement(self) -> None:
         line = self.peek().line
@@ -207,7 +540,19 @@ class Compiler():
 
             return
 
-        # La variable no es local: se trata como global.
+        upvalue = self.resolve_upvalue(identifier)
+
+        if upvalue is not None:
+            if self.match(TokenType.EQUAL):
+                self.expression()
+                self.emit(OpCode.OP_SET_UPVALUE, name.line)
+                self.emit(upvalue, name.line)
+            else:
+                self.emit(OpCode.OP_GET_UPVALUE, name.line)
+                self.emit(upvalue, name.line)
+
+            return
+
         if self.match(TokenType.EQUAL):
             self.expression()
 
@@ -225,7 +570,6 @@ class Compiler():
                 raise SyntaxError(
                     f"[line {name.line}] Too many constants in one chunk."
                 )
-
             self.emit(OpCode.OP_GET_GLOBAL, name.line)
             self.emit(index, name.line)
 
@@ -250,6 +594,31 @@ class Compiler():
             self.emit(OpCode.OP_NEGATE, operator.line)
         else:
             self.emit(OpCode.OP_NOT, operator.line)
+
+    def call(self) -> None:
+        argument_count = 0
+
+        if not self.check(TokenType.RIGHT_PAREN):
+            while True:
+                self.expression()
+                argument_count += 1
+
+                if not self.match(TokenType.COMMA):
+                    break
+
+        self.consume(
+            TokenType.RIGHT_PAREN,
+            "Expected ')' after arguments.",
+        )
+
+        if argument_count > 255:
+            raise SyntaxError(
+                f"[line {self.previous().line}] "
+                "Can't have more than 255 arguments."
+            )
+
+        self.emit(OpCode.OP_CALL, self.previous().line)
+        self.emit(argument_count, self.previous().line)
 
     def binary(self) -> None:
         operator = self.previous()
