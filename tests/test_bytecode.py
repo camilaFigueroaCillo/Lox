@@ -2,6 +2,7 @@ import pytest
 
 from lox.analysis.Resolver import Resolver
 from lox.compiling.Compiler import Compiler
+from lox.compiling.Function import Function
 from lox.compiling.OpCode import OpCode
 from lox.Errors import LoxRuntimeError
 from lox.parsing.Parser import Parser
@@ -43,7 +44,8 @@ class TestCompiler:
             "0005| OP_CONSTANT<1.0>",
             "0007| OP_SUBTRACT",
             "0008| OP_POP",
-            "0009| OP_RETURN",
+            "0009| OP_NIL",
+            "0010| OP_RETURN",
         ]
 
     def test_precedence_puts_the_multiplication_first(self):
@@ -70,6 +72,43 @@ class TestCompiler:
     def test_missing_expression_is_a_compile_error(self):
         with pytest.raises(SyntaxError):
             compile_source("print ;")
+
+    def test_compiles_a_function_declaration(self):
+        chunk = compile_source("fun identity(x) { return x; }")
+
+        assert OpCode.OP_CLOSURE in chunk.bytes
+        assert OpCode.OP_DEFINE_GLOBAL in chunk.bytes
+
+    def test_compiles_a_function_call(self):
+        chunk = compile_source(
+            "fun identity(x) { return x; } print identity(42);"
+        )
+
+        assert OpCode.OP_CALL in chunk.bytes
+
+    def test_compiles_a_recursive_function(self):
+        chunk = compile_source("""
+            fun factorial(n) {
+                if (n <= 1) {
+                    return 1;
+                }
+                return n * factorial(n - 1);
+            }
+        """)
+
+        assert OpCode.OP_CLOSURE in chunk.bytes
+
+        function = next(
+            constant
+            for constant in chunk.constants
+            if isinstance(constant, Function)
+        )
+
+        assert OpCode.OP_CALL in function.chunk.bytes
+
+    def test_missing_function_body_brace_is_a_compile_error(self):
+        with pytest.raises(SyntaxError):
+            compile_source("fun identity(x) { return x;")
 
 
 class TestVM:
@@ -126,6 +165,180 @@ class TestVM:
 
         assert error.value.line == 3
 
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("var x = 10; print x;", "10.0"),
+            ("var x = 10; x = 20; print x;", "20.0"),
+
+            ("{ var x = 10; print x; }", "10.0"),
+            ("var x = 1; { var x = 2; print x; }", "2.0"),
+            ("var x = 1; { var x = 2; } print x;", "1.0"),
+
+            ("fun identity(x) { return x; } print identity(42);", "42.0"),
+            ("fun add(a, b) { return a + b; } print add(2, 3);", "5.0"),
+            ("fun answer() { return 42; } print answer();", "42.0"),
+            ("fun empty() {} print empty();", "nil"),
+
+            (
+                "fun choose(x) { if (x > 0) return 1; return 2; } "
+                "print choose(5);",
+                "1.0",
+            ),
+            (
+                "fun choose(x) { if (x > 0) return 1; return 2; } "
+                "print choose(-5);",
+                "2.0",
+            ),
+
+            (
+                "fun factorial(n) { "
+                "if (n <= 1) return 1; "
+                "return n * factorial(n - 1); "
+                "} print factorial(1);",
+                "1.0",
+            ),
+            (
+                "fun factorial(n) { "
+                "if (n <= 1) return 1; "
+                "return n * factorial(n - 1); "
+                "} print factorial(5);",
+                "120.0",
+            ),
+
+            ("print 3 <= 3;", "true"),
+            ("print 3 >= 3;", "true"),
+            ("print 3 != 3;", "false"),
+            ("print 3 > 2;", "true"),
+            ("print 2 < 3;", "true"),
+        ],
+    )
+    def test_variables_and_functions(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_function_parameters_are_independent_between_calls(self, capsys):
+        run("""
+            fun double(x) {
+                return x * 2;
+            }
+
+            print double(3);
+            print double(7);
+        """)
+
+        assert output(capsys) == ["6.0", "14.0"]
+
+    def test_recursive_calls_preserve_each_call_frame(self, capsys):
+        run("""
+            fun sum(n) {
+                if (n <= 0) return 0;
+                return n + sum(n - 1);
+            }
+
+            print sum(4);
+        """)
+
+        assert output(capsys) == ["10.0"]
+
+    def test_closure_captures_a_local_variable(self, capsys):
+        run("""
+            fun makeFunction() {
+                var x = 42;
+
+                fun inner() {
+                    return x;
+                }
+
+                return inner;
+            }
+
+            var function = makeFunction();
+            print function();
+        """)
+
+        assert output(capsys) == ["42.0"]
+
+    def test_closure_can_modify_a_captured_variable(self, capsys):
+        run("""
+            fun makeCounter() {
+                var count = 0;
+
+                fun increment() {
+                    count = count + 1;
+                    return count;
+                }
+
+                return increment;
+            }
+
+            var counter = makeCounter();
+            print counter();
+            print counter();
+            print counter();
+        """)
+
+        assert output(capsys) == ["1.0", "2.0", "3.0"]
+
+    def test_multiple_closures_capture_independent_variables(self, capsys):
+        run("""
+            fun makeCounter() {
+                var count = 0;
+
+                fun increment() {
+                    count = count + 1;
+                    return count;
+                }
+
+                return increment;
+            }
+
+            var first = makeCounter();
+            var second = makeCounter();
+
+            print first();
+            print first();
+            print second();
+            print first();
+        """)
+
+        assert output(capsys) == ["1.0", "2.0", "1.0", "3.0"]
+
+    def test_nested_closures_capture_an_enclosing_upvalue(self, capsys):
+        run("""
+            fun outer() {
+                var x = 42;
+
+                fun middle() {
+                    fun inner() {
+                        return x;
+                    }
+
+                    return inner;
+                }
+
+                return middle();
+            }
+
+            var function = outer();
+            print function();
+        """)
+
+        assert output(capsys) == ["42.0"]
+
+    def test_calling_a_non_function_is_a_runtime_error(self):
+        with pytest.raises(LoxRuntimeError):
+            run("var x = 42; x();")
+
+    def test_wrong_number_of_arguments_is_a_runtime_error(self):
+        with pytest.raises(LoxRuntimeError):
+            run("fun add(a, b) { return a + b; } add(1);")
+
+    def test_undefined_global_is_a_runtime_error(self):
+        with pytest.raises(LoxRuntimeError):
+            run("print missing;")
+
 
 class TestBothBackendsAgree:
     @pytest.mark.parametrize(
@@ -145,8 +358,54 @@ class TestBothBackendsAgree:
             "print 5 + 0.5;",
             'print "a" == "a";',
             "print 1 == true;",
+            "var x = 10; print x;",
+            "var x = 10; x = 20; print x;",
+            "fun identity(x) { return x; } print identity(42);",
+            "fun add(a, b) { return a + b; } print add(2, 3);",
+            """
+            fun factorial(n) {
+                if (n <= 1) return 1;
+                return n * factorial(n - 1);
+            }
+            print factorial(5);
+            """,
+            """
+            fun makeCounter() {
+                var count = 0;
+
+                fun increment() {
+                    count = count + 1;
+                    return count;
+                }
+
+                return increment;
+            }
+
+            var counter = makeCounter();
+            print counter();
+            print counter();
+            """,
+            """
+            fun outer() {
+                var x = 42;
+
+                fun middle() {
+                    fun inner() {
+                        return x;
+                    }
+
+                    return inner;
+                }
+
+                return middle();
+            }
+
+            var function = outer();
+            print function();
+            """,
         ],
     )
+
     def test_same_program_same_output(self, source, capsys):
         expected = tree_walk_output(source, capsys)
 

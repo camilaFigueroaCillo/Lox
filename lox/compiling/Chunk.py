@@ -7,6 +7,18 @@ MAX_CONSTANTS = 256
 
 OPERAND_COUNT = {
     OpCode.OP_CONSTANT: 1,
+    OpCode.OP_DEFINE_GLOBAL: 1,
+    OpCode.OP_GET_GLOBAL: 1,
+    OpCode.OP_SET_GLOBAL: 1,
+    OpCode.OP_GET_LOCAL: 1,
+    OpCode.OP_SET_LOCAL: 1,
+    OpCode.OP_CLOSURE: 1,
+    OpCode.OP_CALL: 1,
+    OpCode.OP_GET_UPVALUE: 1,
+    OpCode.OP_SET_UPVALUE: 1,
+    OpCode.OP_JUMP: 2,
+    OpCode.OP_JUMP_IF_FALSE: 2,
+    OpCode.OP_LOOP: 2,
 }
 
 class Chunk():
@@ -32,14 +44,30 @@ class Chunk():
         opcode = OpCode(self.bytes[offset])
         operands = OPERAND_COUNT.get(opcode, 0)
 
-        if opcode == OpCode.OP_CONSTANT:
+        if opcode in (
+            OpCode.OP_CONSTANT,
+            OpCode.OP_DEFINE_GLOBAL,
+            OpCode.OP_GET_GLOBAL,
+            OpCode.OP_SET_GLOBAL,
+            OpCode.OP_CLOSURE,
+        ):
             index = self.bytes[offset + 1]
             text = f"{opcode}<{stringify(self.constants[index])}>"
+        elif opcode in (OpCode.OP_GET_LOCAL, OpCode.OP_SET_LOCAL):
+            slot = self.bytes[offset + 1]
+            text = f"{opcode}<{slot}>"
+        elif opcode in (OpCode.OP_JUMP, OpCode.OP_JUMP_IF_FALSE, OpCode.OP_LOOP):
+            high = self.bytes[offset + 1]
+            low = self.bytes[offset + 2]
+            jump = (high << 8) | low
+
+            target = offset + 3 + jump
+            text = f"{opcode} -> {target:04}"
         else:
             text = str(opcode)
 
         return text, offset + 1 + operands
-
+    
     def disassemble(self) -> list[str]:
         listing = []
         offset = 0
