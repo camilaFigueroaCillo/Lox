@@ -2,6 +2,7 @@ from typing import Any
 
 from lox.runtime.Environment import Environment
 from lox.Errors import LoxRuntimeError
+from lox.Natives import NATIVES, Native
 from lox.Values import is_equal, is_number, is_string, is_truthy, stringify
 from lox.parsing.Expression import (
     Assignment,
@@ -14,7 +15,7 @@ from lox.parsing.Expression import (
     Unary,
     Variable,
 )
-from lox.runtime.Function import Callable, Clock, Function, Return
+from lox.runtime.Function import Callable, Function, Return
 from lox.parsing.Statement import (
     BlockStatement,
     ExpressionStatement,
@@ -35,7 +36,8 @@ class Interpreter():
         self.environment = self.globals
         self.locals: dict[Expression, int] = {}
 
-        self.globals.define("clock", Clock())
+        for native in NATIVES:
+            self.globals.define(native.name, native)
 
     def interpret(self, statements: list[Statement]) -> None:
         for statement in statements:
@@ -206,6 +208,13 @@ class Interpreter():
     def evaluate_call(self, expression: Call) -> Any:
         callee = self.evaluate(expression.callee)
         arguments = [self.evaluate(argument) for argument in expression.arguments]
+
+        if isinstance(callee, Native):
+            if len(arguments) != callee.arity:
+                raise LoxRuntimeError(
+                    f"Expected {callee.arity} arguments but got {len(arguments)}.", expression.line
+                )
+            return callee.call(arguments)
 
         if not isinstance(callee, Callable):
             raise LoxRuntimeError("Can only call functions and classes.", expression.line)

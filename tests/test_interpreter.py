@@ -355,6 +355,20 @@ class TestNativeFunctions:
 
         assert output(capsys) == ["true"]
 
+    def test_a_native_prints_as_a_native(self, capsys):
+        run("print clock;")
+
+        assert output(capsys) == ["<native fn>"]
+
+    def test_a_native_checks_its_arity(self):
+        with pytest.raises(LoxRuntimeError):
+            run("clock(1);")
+
+    def test_a_native_can_be_shadowed(self, capsys):
+        run("var clock = 1; print clock;")
+
+        assert output(capsys) == ["1.0"]
+
 
 class TestCompoundAssignment:
     @pytest.mark.parametrize(

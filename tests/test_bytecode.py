@@ -5,6 +5,7 @@ from lox.compiling.Compiler import Compiler
 from lox.compiling.Function import Function
 from lox.compiling.OpCode import OpCode
 from lox.Errors import LoxRuntimeError
+from lox.__main__ import run_bytecode, run_tree_walk
 from lox.parsing.Parser import Parser
 from lox.runtime.Interpreter import Interpreter
 from lox.scanning.Scanner import Scanner
@@ -23,6 +24,18 @@ def run(source: str) -> VM:
 
 def output(capsys) -> list[str]:
     return capsys.readouterr().out.splitlines()
+
+
+def tree_walk_result(source: str, capsys) -> tuple:
+    code = run_tree_walk(source, Interpreter())
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def bytecode_result(source: str, capsys) -> tuple:
+    code = run_bytecode(source, VM())
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
 
 
 def tree_walk_output(source: str, capsys) -> list[str]:
@@ -592,3 +605,109 @@ class TestCompoundAssignment:
     def test_an_invalid_target_is_a_compile_error(self):
         with pytest.raises(SyntaxError):
             compile_source("1 += 2;")
+
+
+class TestNativeFunctions:
+    def test_clock_is_available(self, capsys):
+        run("print clock() > 0;")
+
+        assert output(capsys) == ["true"]
+
+    def test_a_native_prints_as_a_native(self, capsys):
+        run("print clock;")
+
+        assert output(capsys) == ["<native fn>"]
+
+    def test_a_native_checks_its_arity(self):
+        with pytest.raises(LoxRuntimeError):
+            run("clock(1);")
+
+    def test_a_native_leaves_the_stack_as_it_was(self):
+        vm = run("clock(); clock();")
+
+        assert vm.stack == []
+
+    def test_a_native_can_be_shadowed(self, capsys):
+        run("var clock = 1; print clock;")
+
+        assert output(capsys) == ["1.0"]
+
+
+class TestTopLevelReturn:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "return 1;",
+            "return;",
+            "{ return 1; }",
+            "if (true) return 1;",
+            "while (true) return 1;",
+        ],
+    )
+    def test_returning_from_top_level_is_a_compile_error(self, source):
+        with pytest.raises(SyntaxError, match="Can't return from top-level code."):
+            compile_source(source)
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "fun f() { return 1; }",
+            "fun f() { { return 1; } }",
+            "fun f() { if (true) return 1; }",
+            "fun f() { fun g() { return 1; } return g; }",
+        ],
+    )
+    def test_returning_from_a_function_is_valid(self, source):
+        compile_source(source)
+
+
+class TestBothBackendsAgreeOnErrors:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "return 1;",
+            "{ return 1; }",
+            "clock(1);",
+            "var x = 1; x();",
+            'print "a"();',
+            "print undefined_name;",
+            "undefined_name = 1;",
+            'print 1 + "a";',
+            "print 1 / 0;",
+            "print 1 > nil;",
+            'print -"a";',
+            "fun f(a) { return a; } print f(1, 2);",
+            "print 1",
+            "var;",
+            "print (1;",
+            "{ var a = 1;",
+            "print 1; print undefined_name; print 2;",
+        ],
+    )
+    def test_same_program_same_exit_code_and_output(self, source, capsys):
+        tree_walk_code, tree_walk_out, tree_walk_err = tree_walk_result(source, capsys)
+        bytecode_code, bytecode_out, bytecode_err = bytecode_result(source, capsys)
+
+        assert tree_walk_code == bytecode_code
+        assert tree_walk_code != 0
+        assert tree_walk_out == bytecode_out
+        assert tree_walk_err != ""
+        assert bytecode_err != ""
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "print 1 + 2;",
+            "var x = 1; x += 2; print x;",
+            "print clock() > 0;",
+            "fun f() { return 1; } print f();",
+            "for (var i = 0; i < 3; i += 1) print i;",
+        ],
+    )
+    def test_a_valid_program_succeeds_on_both(self, source, capsys):
+        tree_walk_code, tree_walk_out, _ = tree_walk_result(source, capsys)
+        bytecode_code, bytecode_out, _ = bytecode_result(source, capsys)
+
+        assert tree_walk_code == 0
+        assert bytecode_code == 0
+        assert tree_walk_out == bytecode_out

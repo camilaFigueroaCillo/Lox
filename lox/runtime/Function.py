@@ -1,4 +1,3 @@
-import time
 from typing import Any
 
 from lox.runtime.Environment import Environment
@@ -40,14 +39,3 @@ class Function(Callable):
 
     def __str__(self) -> str:
         return f"<fn {self.declaration.name}>"
-
-class Clock(Callable):
-
-    def arity(self) -> int:
-        return 0
-
-    def call(self, _interpreter, _arguments: list) -> float:
-        return time.time()
-
-    def __str__(self) -> str:
-        return "<native fn>"

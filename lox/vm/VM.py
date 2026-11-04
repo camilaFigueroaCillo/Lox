@@ -7,6 +7,7 @@ from lox.compiling.Function import Function
 from lox.compiling.Chunk import Chunk
 from lox.compiling.OpCode import OpCode
 from lox.Errors import LoxRuntimeError
+from lox.Natives import NATIVES, Native
 from lox.Values import is_equal, is_number, is_string, is_truthy, stringify
 
 class VM():
@@ -17,7 +18,7 @@ class VM():
         self.trace = trace
         self.traced: list[str] = []
         self.frames: list[CallFrame] = []
-        self.globals = {}
+        self.globals = {native.name: native for native in NATIVES}
         self.open_upvalues: list[Upvalue] = []
 
     def push(self, value: Any) -> None:
@@ -263,9 +264,21 @@ class VM():
         callee_index = len(self.stack) - argument_count - 1
         callee = self.stack[callee_index]
 
+        if isinstance(callee, Native):
+            if argument_count != callee.arity:
+                raise LoxRuntimeError(
+                    f"Expected {callee.arity} arguments but got {argument_count}.",
+                    self.current_line(),
+                )
+
+            arguments = self.stack[callee_index + 1:]
+            del self.stack[callee_index:]
+            self.push(callee.call(arguments))
+            return
+
         if not isinstance(callee, Closure):
             raise LoxRuntimeError(
-                "Can only call functions.",
+                "Can only call functions and classes.",
                 self.current_line(),
             )
 

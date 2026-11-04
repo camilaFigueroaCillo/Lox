@@ -492,6 +492,11 @@ class Compiler():
         self.emit(name_index, name_token.line)
 
     def return_statement(self) -> None:
+        if self.function is None:
+            raise SyntaxError(
+                f"[line {self.previous().line}] Can't return from top-level code."
+            )
+
         if self.match(TokenType.SEMICOLON):
             self.emit(OpCode.OP_NIL)
         else:
