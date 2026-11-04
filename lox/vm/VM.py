@@ -23,6 +23,11 @@ class VM():
     def push(self, value: Any) -> None:
         self.stack.append(value)
 
+    def peek(self, distance: int = 0) -> Any:
+        if len(self.stack) <= distance:
+            raise LoxRuntimeError("Stack underflow.", self.current_line())
+        return self.stack[-1 - distance]
+
     def pop(self) -> Any:
         if not self.stack:
             raise LoxRuntimeError("Stack underflow.", self.current_line())

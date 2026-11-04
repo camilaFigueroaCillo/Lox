@@ -51,6 +51,8 @@ class Compiler():
             TokenType.GREATER_EQUAL: (None, self.binary, Precedence.COMPARISON),
             TokenType.LESS: (None, self.binary, Precedence.COMPARISON),
             TokenType.LESS_EQUAL: (None, self.binary, Precedence.COMPARISON),
+            TokenType.AND: (None, self.logical_and, Precedence.AND),
+            TokenType.OR: (None, self.logical_or, Precedence.OR),
             TokenType.NUMBER: (self.number, None, Precedence.NONE),
             TokenType.STRING: (self.string, None, Precedence.NONE),
             TokenType.TRUE: (self.literal, None, Precedence.NONE),
@@ -292,18 +294,15 @@ class Compiler():
         self.emit(OpCode.OP_POP, line)
         self.statement()
 
+        else_jump = self.emit_jump(OpCode.OP_JUMP, line)
+
+        self.patch_jump(then_jump)
+        self.emit(OpCode.OP_POP, line)
+
         if self.match(TokenType.ELSE):
-            else_jump = self.emit_jump(OpCode.OP_JUMP, line)
-
-            self.patch_jump(then_jump)
-            self.emit(OpCode.OP_POP, line)
-
             self.statement()
 
-            self.patch_jump(else_jump)
-        else:
-            self.patch_jump(then_jump)
-            self.emit(OpCode.OP_POP, line)
+        self.patch_jump(else_jump)
 
     def while_statement(self) -> None:
         line = self.previous().line
@@ -619,6 +618,28 @@ class Compiler():
 
         self.emit(OpCode.OP_CALL, self.previous().line)
         self.emit(argument_count, self.previous().line)
+
+    def logical_and(self) -> None:
+        line = self.previous().line
+
+        end_jump = self.emit_jump(OpCode.OP_JUMP_IF_FALSE, line)
+
+        self.emit(OpCode.OP_POP, line)
+        self.parse_precedence(Precedence.AND)
+
+        self.patch_jump(end_jump)
+
+    def logical_or(self) -> None:
+        line = self.previous().line
+
+        else_jump = self.emit_jump(OpCode.OP_JUMP_IF_FALSE, line)
+        end_jump = self.emit_jump(OpCode.OP_JUMP, line)
+
+        self.patch_jump(else_jump)
+        self.emit(OpCode.OP_POP, line)
+        self.parse_precedence(Precedence.OR)
+
+        self.patch_jump(end_jump)
 
     def binary(self) -> None:
         operator = self.previous()

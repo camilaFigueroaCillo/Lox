@@ -340,6 +340,52 @@ class TestVM:
             run("print missing;")
 
 
+class TestLogicOperators:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("print true and false;", "false"),
+            ("print true and true;", "true"),
+            ("print false and true;", "false"),
+            ("print true or false;", "true"),
+            ("print false or false;", "false"),
+            ('print nil or "valor";', "valor"),
+            ('print "a" and "b";', "b"),
+            ("print true and nil;", "nil"),
+            ("print false or true and false;", "false"),
+        ],
+    )
+    def test_execution(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_and_short_circuits(self, capsys):
+        run("""
+            var called = false;
+            fun side() { called = true; return true; }
+            print false and side();
+            print called;
+        """)
+
+        assert output(capsys) == ["false", "false"]
+
+    def test_or_short_circuits(self, capsys):
+        run("""
+            var called = false;
+            fun side() { called = true; return true; }
+            print true or side();
+            print called;
+        """)
+
+        assert output(capsys) == ["true", "false"]
+
+    def test_an_if_without_else_leaves_the_stack_balanced(self):
+        vm = run("var h = false; if (true) { h = true; } if (false) { h = false; }")
+
+        assert vm.stack == []
+
+
 class TestBothBackendsAgree:
     @pytest.mark.parametrize(
         "source",
@@ -358,6 +404,24 @@ class TestBothBackendsAgree:
             "print 5 + 0.5;",
             'print "a" == "a";',
             "print 1 == true;",
+            "print true and false;",
+            "print false or true;",
+            "print nil or 42;",
+            'print "a" and "b";',
+            "print false or true and false;",
+            "var h = false; if (true) { h = true; } print h;",
+            "var h = false; if (false) { h = true; } print h;",
+            "var n = 0; if (n == 0) { n = 1; } if (n == 1) { n = 2; } print n;",
+            "fun f() { var a = 0; if (true) { a = 1; } return a; } print f();",
+            """
+            var halt = false;
+            var n = 0;
+            while (true and !halt) {
+                n = n + 1;
+                if (n > 2) { halt = true; }
+            }
+            print n;
+            """,
             "var x = 10; print x;",
             "var x = 10; x = 20; print x;",
             "fun identity(x) { return x; } print identity(42);",
