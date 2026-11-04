@@ -42,7 +42,7 @@ class VM():
 
     def read_byte(self) -> int:
         frame = self.frames[-1]
-        byte = frame.function.chunk.bytes[frame.ip]
+        byte = frame.closure.function.chunk.bytes[frame.ip]
         frame.ip += 1
         return byte
 
@@ -72,11 +72,90 @@ class VM():
         while self.frames:
             frame = self.frames[-1]
             offset = frame.ip
-            instruction = self.read_byte()
+            instruction = frame.closure.function.chunk.bytes[offset]
+            frame.ip = offset + 1
 
             match instruction:
+                case OpCode.OP_GET_LOCAL:
+                    slot = self.read_byte()
+                    frame = self.frames[-1]
+                    self.push(self.stack[frame.slot_start + slot])
+
                 case OpCode.OP_CONSTANT:
                     self.push(self.read_constant())
+
+                case OpCode.OP_JUMP_IF_FALSE:
+                    offset = self.read_short()
+
+                    if not is_truthy(self.stack[-1]):
+                        self.frames[-1].ip += offset
+
+                case OpCode.OP_POP:
+                    self.pop()
+
+                case OpCode.OP_LOOP:
+                    offset = self.read_short()
+                    self.frames[-1].ip -= offset
+
+                case OpCode.OP_ADD:
+                    right, left = self.pop(), self.pop()
+                    if not is_number(left, right) and not is_string(left, right):
+                        raise LoxRuntimeError(
+                            "Operands must be two numbers or two strings.", self.current_line()
+                        )
+                    self.push(left + right)
+
+                case OpCode.OP_LESS:
+                    right, left = self.pop(), self.pop()
+                    self.check_numbers(left, right)
+                    self.push(left < right)
+
+                case OpCode.OP_CALL:
+                    argument_count = self.read_byte()
+                    self.call(argument_count)
+
+                case OpCode.OP_RETURN:
+                    result = self.pop()
+                    frame = self.frames.pop()
+
+                    self.close_upvalues(frame.slot_start)
+
+                    callee_index = frame.slot_start - 1
+                    del self.stack[callee_index:]
+
+                    if not self.frames:
+                        return
+
+                    self.push(result)
+
+                case OpCode.OP_SUBTRACT:
+                    right, left = self.pop(), self.pop()
+                    self.check_numbers(left, right)
+                    self.push(left - right)
+
+                case OpCode.OP_GET_GLOBAL:
+                    name = self.read_constant()
+                    if name not in self.globals:
+                        raise LoxRuntimeError(f"Undefined variable '{name}'.", self.current_line())
+                    self.push(self.globals[name])
+
+                case OpCode.OP_SET_LOCAL:
+                    slot = self.read_byte()
+                    frame = self.frames[-1]
+                    self.stack[frame.slot_start + slot] = self.peek(0)
+
+                case OpCode.OP_JUMP:
+                    offset = self.read_short()
+                    self.frames[-1].ip += offset
+
+                case OpCode.OP_GREATER:
+                    right, left = self.pop(), self.pop()
+                    self.check_numbers(left, right)
+                    self.push(left > right)
+
+                case OpCode.OP_EQUAL:
+                    right, left = self.pop(), self.pop()
+                    self.push(is_equal(left, right))
 
                 case OpCode.OP_NIL:
                     self.push(None)
@@ -95,19 +174,6 @@ class VM():
                 case OpCode.OP_NOT:
                     self.push(not is_truthy(self.pop()))
 
-                case OpCode.OP_ADD:
-                    right, left = self.pop(), self.pop()
-                    if not is_number(left, right) and not is_string(left, right):
-                        raise LoxRuntimeError(
-                            "Operands must be two numbers or two strings.", self.current_line()
-                        )
-                    self.push(left + right)
-
-                case OpCode.OP_SUBTRACT:
-                    right, left = self.pop(), self.pop()
-                    self.check_numbers(left, right)
-                    self.push(left - right)
-
                 case OpCode.OP_MULTIPLY:
                     right, left = self.pop(), self.pop()
                     self.check_numbers(left, right)
@@ -125,35 +191,12 @@ class VM():
                     self.check_non_zero(right)
                     self.push(left % right)
 
-                case OpCode.OP_EQUAL:
-                    right, left = self.pop(), self.pop()
-                    self.push(is_equal(left, right))
-
-                case OpCode.OP_GREATER:
-                    right, left = self.pop(), self.pop()
-                    self.check_numbers(left, right)
-                    self.push(left > right)
-
-                case OpCode.OP_LESS:
-                    right, left = self.pop(), self.pop()
-                    self.check_numbers(left, right)
-                    self.push(left < right)
-
                 case OpCode.OP_PRINT:
                     print(stringify(self.pop()))
-
-                case OpCode.OP_POP:
-                    self.pop()
 
                 case OpCode.OP_DEFINE_GLOBAL:
                     name = self.read_constant()
                     self.globals[name] = self.pop()
-
-                case OpCode.OP_GET_GLOBAL:
-                    name = self.read_constant()
-                    if name not in self.globals:
-                        raise LoxRuntimeError(f"Undefined variable '{name}'.", self.current_line())
-                    self.push(self.globals[name])
 
                 case OpCode.OP_SET_GLOBAL:
                     name = self.read_constant()
@@ -162,30 +205,6 @@ class VM():
                         raise LoxRuntimeError(f"Undefined variable '{name}'.", self.current_line())
 
                     self.globals[name] = self.stack[-1]
-
-                case OpCode.OP_GET_LOCAL:
-                    slot = self.read_byte()
-                    frame = self.frames[-1]
-                    self.push(self.stack[frame.slot_start + slot])
-
-                case OpCode.OP_SET_LOCAL:
-                    slot = self.read_byte()
-                    frame = self.frames[-1]
-                    self.stack[frame.slot_start + slot] = self.peek(0)
-
-                case OpCode.OP_JUMP:
-                    offset = self.read_short()
-                    self.frames[-1].ip += offset
-
-                case OpCode.OP_JUMP_IF_FALSE:
-                    offset = self.read_short()
-
-                    if not is_truthy(self.stack[-1]):
-                        self.frames[-1].ip += offset
-
-                case OpCode.OP_LOOP:
-                    offset = self.read_short()
-                    self.frames[-1].ip -= offset
 
                 case OpCode.OP_CLOSURE:
                     function_index = self.read_byte()
@@ -217,10 +236,6 @@ class VM():
 
                     self.push(closure)
 
-                case OpCode.OP_CALL:
-                    argument_count = self.read_byte()
-                    self.call(argument_count)
-
                 case OpCode.OP_GET_UPVALUE:
                     index = self.read_byte()
                     closure = self.frames[-1].closure
@@ -236,20 +251,6 @@ class VM():
                 case OpCode.OP_CLOSE_UPVALUE:
                     self.close_upvalues(len(self.stack) - 1)
                     self.pop()
-
-                case OpCode.OP_RETURN:
-                    result = self.pop()
-                    frame = self.frames.pop()
-
-                    self.close_upvalues(frame.slot_start)
-
-                    callee_index = frame.slot_start - 1
-                    del self.stack[callee_index:]
-
-                    if not self.frames:
-                        return
-
-                    self.push(result)
 
                 case _:
                     raise LoxRuntimeError(f"Unknown instruction: {instruction}", self.current_line())
