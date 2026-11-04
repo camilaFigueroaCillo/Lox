@@ -467,6 +467,30 @@ class TestBothBackendsAgree:
             var function = outer();
             print function();
             """,
+            "var g = 1; g += 2; print g;",
+            "var g = 10; g -= 3; g *= 2; g /= 7; print g;",
+            "var g = 10; g %= 4; print g;",
+            'var s = "a"; s += "b"; print s;',
+            "var x = 1; x += 2 * 3; print x;",
+            "var x = 1; print x += 2;",
+            "{ var a = 1; a += 1; a *= 10; print a; }",
+            "var total = 0; for (var i = 1; i < 4; i += 1) { total += i; } print total;",
+            """
+            fun counter() {
+                var n = 0;
+
+                fun increment() {
+                    n += 2;
+                    return n;
+                }
+
+                return increment;
+            }
+
+            var next = counter();
+            print next();
+            print next();
+            """,
         ],
     )
 
@@ -476,3 +500,95 @@ class TestBothBackendsAgree:
         run(source)
 
         assert output(capsys) == expected
+
+
+class TestCompoundAssignment:
+    @pytest.mark.parametrize(
+        "short, long",
+        [
+            ("var a = 1; a += 2;", "var a = 1; a = a + 2;"),
+            ("var a = 1; a -= 2;", "var a = 1; a = a - 2;"),
+            ("var a = 1; a *= 2;", "var a = 1; a = a * 2;"),
+            ("var a = 1; a /= 2;", "var a = 1; a = a / 2;"),
+            ("var a = 1; a %= 2;", "var a = 1; a = a % 2;"),
+            ("{ var a = 1; a += 2; }", "{ var a = 1; a = a + 2; }"),
+            (
+                "fun f() { var a = 1; fun g() { a += 2; } }",
+                "fun f() { var a = 1; fun g() { a = a + 2; } }",
+            ),
+        ],
+    )
+    def test_it_compiles_to_the_same_bytecode_as_the_long_form(self, short, long):
+        assert compile_source(short).bytes == compile_source(long).bytes
+
+    def test_it_emits_a_get_then_the_operation_then_a_set(self):
+        chunk = compile_source("var a = 1; a += 2;")
+
+        assert chunk.disassemble() == [
+            "0000| OP_CONSTANT<1.0>",
+            "0002| OP_DEFINE_GLOBAL<a>",
+            "0004| OP_GET_GLOBAL<a>",
+            "0006| OP_CONSTANT<2.0>",
+            "0008| OP_ADD",
+            "0009| OP_SET_GLOBAL<a>",
+            "0011| OP_POP",
+            "0012| OP_NIL",
+            "0013| OP_RETURN",
+        ]
+
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("var x = 10; x += 5; print x;", "15.0"),
+            ("var x = 10; x -= 5; print x;", "5.0"),
+            ("var x = 10; x *= 5; print x;", "50.0"),
+            ("var x = 10; x /= 5; print x;", "2.0"),
+            ("var x = 10; x %= 3; print x;", "1.0"),
+            ('var s = "a"; s += "b"; print s;', "ab"),
+            ("{ var x = 1; x += 1; x *= 10; print x; }", "20.0"),
+            ("var x = 1; print x += 2;", "3.0"),
+        ],
+    )
+    def test_execution(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_a_statement_leaves_the_stack_as_it_was(self):
+        vm = run("var x = 1; x += 1; { var y = 1; y += 1; }")
+
+        assert vm.stack == []
+
+    def test_it_updates_a_captured_variable(self, capsys):
+        run(
+            """
+            fun counter() {
+                var n = 0;
+
+                fun increment() {
+                    n += 2;
+                    return n;
+                }
+
+                return increment;
+            }
+
+            var next = counter();
+            print next();
+            print next();
+            """
+        )
+
+        assert output(capsys) == ["2.0", "4.0"]
+
+    def test_numbers_and_strings_cannot_be_mixed(self):
+        with pytest.raises(LoxRuntimeError):
+            run('var x = 1; x += "a";')
+
+    def test_an_undefined_global_is_a_runtime_error(self):
+        with pytest.raises(LoxRuntimeError):
+            run("x += 1;")
+
+    def test_an_invalid_target_is_a_compile_error(self):
+        with pytest.raises(SyntaxError):
+            compile_source("1 += 2;")

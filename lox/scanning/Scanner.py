@@ -84,6 +84,8 @@ class Scanner:
                 if self._match("/"):
                     while not self._is_at_end() and self._lookahead() != "\n":
                         self._advance()
+                elif self._match("="):
+                    self.add_token(TokenType.SLASH_EQUAL)
                 else:
                     self.add_token(TokenType.SLASH)
 

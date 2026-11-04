@@ -24,6 +24,14 @@ class Precedence(IntEnum):
     CALL = 9
     PRIMARY = 10
 
+COMPOUND_ASSIGNMENT_OPCODES = {
+    TokenType.PLUS_EQUAL: OpCode.OP_ADD,
+    TokenType.MINUS_EQUAL: OpCode.OP_SUBTRACT,
+    TokenType.STAR_EQUAL: OpCode.OP_MULTIPLY,
+    TokenType.SLASH_EQUAL: OpCode.OP_DIVIDE,
+    TokenType.PERCENT_EQUAL: OpCode.OP_MODULO,
+}
+
 class Compiler():
     def __init__(self, tokens: list[Token], position: int = 0, function: Function | None = None, enclosing: 'Compiler | None' = None,): 
         self.tokens = tokens
@@ -105,6 +113,12 @@ class Compiler():
             return False
         self.advance()
         return True
+
+    def match_compound_assignment(self) -> OpCode | None:
+        opcode = COMPOUND_ASSIGNMENT_OPCODES.get(self.peek().token_type)
+        if opcode is not None:
+            self.advance()
+        return opcode
 
     def consume(self, token_type: TokenType, message: str) -> Token:
         if self.check(token_type):
@@ -529,7 +543,16 @@ class Compiler():
                     "in its own initializer."
                 )
 
-            if self.match(TokenType.EQUAL):
+            compound = self.match_compound_assignment()
+
+            if compound is not None:
+                self.emit(OpCode.OP_GET_LOCAL, name.line)
+                self.emit(slot, name.line)
+                self.expression()
+                self.emit(compound, name.line)
+                self.emit(OpCode.OP_SET_LOCAL, name.line)
+                self.emit(slot, name.line)
+            elif self.match(TokenType.EQUAL):
                 self.expression()
                 self.emit(OpCode.OP_SET_LOCAL, name.line)
                 self.emit(slot, name.line)
@@ -542,7 +565,16 @@ class Compiler():
         upvalue = self.resolve_upvalue(identifier)
 
         if upvalue is not None:
-            if self.match(TokenType.EQUAL):
+            compound = self.match_compound_assignment()
+
+            if compound is not None:
+                self.emit(OpCode.OP_GET_UPVALUE, name.line)
+                self.emit(upvalue, name.line)
+                self.expression()
+                self.emit(compound, name.line)
+                self.emit(OpCode.OP_SET_UPVALUE, name.line)
+                self.emit(upvalue, name.line)
+            elif self.match(TokenType.EQUAL):
                 self.expression()
                 self.emit(OpCode.OP_SET_UPVALUE, name.line)
                 self.emit(upvalue, name.line)
@@ -550,6 +582,31 @@ class Compiler():
                 self.emit(OpCode.OP_GET_UPVALUE, name.line)
                 self.emit(upvalue, name.line)
 
+            return
+
+        compound = self.match_compound_assignment()
+
+        if compound is not None:
+            get_index = self.chunk.add_constant(identifier)
+            if get_index >= MAX_CONSTANTS:
+                raise SyntaxError(
+                    f"[line {name.line}] Too many constants in one chunk."
+                )
+
+            self.emit(OpCode.OP_GET_GLOBAL, name.line)
+            self.emit(get_index, name.line)
+
+            self.expression()
+            self.emit(compound, name.line)
+
+            set_index = self.chunk.add_constant(identifier)
+            if set_index >= MAX_CONSTANTS:
+                raise SyntaxError(
+                    f"[line {name.line}] Too many constants in one chunk."
+                )
+
+            self.emit(OpCode.OP_SET_GLOBAL, name.line)
+            self.emit(set_index, name.line)
             return
 
         if self.match(TokenType.EQUAL):

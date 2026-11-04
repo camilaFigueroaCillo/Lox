@@ -797,3 +797,58 @@ def test_parse_multiple_statements():
 
     assert isinstance(statements[0], VarDeclarationStatement)
     assert isinstance(statements[1], PrintStatement)
+
+
+@pytest.mark.parametrize(
+    "compound, operator",
+    [
+        (TokenType.PLUS_EQUAL, TokenType.PLUS),
+        (TokenType.MINUS_EQUAL, TokenType.MINUS),
+        (TokenType.STAR_EQUAL, TokenType.STAR),
+        (TokenType.SLASH_EQUAL, TokenType.SLASH),
+        (TokenType.PERCENT_EQUAL, TokenType.PERCENT),
+    ],
+)
+def test_compound_assignment_desugars_into_a_binary(compound, operator):
+    statements = parse(
+        token(TokenType.IDENTIFIER, "x", "x"),
+        token(compound, "op"),
+        token(TokenType.NUMBER, 10, "10"),
+        token(TokenType.SEMICOLON, ";"),
+    )
+
+    expr = statements[0].expression
+
+    assert isinstance(expr, Assignment)
+    assert expr.name == "x"
+    assert isinstance(expr.value, Binary)
+    assert expr.value.operator == operator
+    assert isinstance(expr.value.left, Variable)
+    assert expr.value.left.name == "x"
+    assert isinstance(expr.value.right, Literal)
+
+
+def test_compound_assignment_takes_the_whole_right_side():
+    statements = parse(
+        token(TokenType.IDENTIFIER, "x", "x"),
+        token(TokenType.PLUS_EQUAL, "+="),
+        token(TokenType.NUMBER, 2, "2"),
+        token(TokenType.STAR, "*"),
+        token(TokenType.NUMBER, 3, "3"),
+        token(TokenType.SEMICOLON, ";"),
+    )
+
+    expr = statements[0].expression
+
+    assert isinstance(expr.value.right, Binary)
+    assert expr.value.right.operator == TokenType.STAR
+
+
+def test_compound_assignment_to_literal_is_invalid():
+    with pytest.raises(SyntaxError):
+        parse(
+            token(TokenType.NUMBER, 1, "1"),
+            token(TokenType.PLUS_EQUAL, "+="),
+            token(TokenType.NUMBER, 2, "2"),
+            token(TokenType.SEMICOLON, ";"),
+        )

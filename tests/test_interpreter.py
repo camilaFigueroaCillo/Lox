@@ -354,3 +354,82 @@ class TestNativeFunctions:
         run("print clock() > 0;")
 
         assert output(capsys) == ["true"]
+
+
+class TestCompoundAssignment:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("var x = 10; x += 5; print x;", "15.0"),
+            ("var x = 10; x -= 5; print x;", "5.0"),
+            ("var x = 10; x *= 5; print x;", "50.0"),
+            ("var x = 10; x /= 5; print x;", "2.0"),
+            ("var x = 10; x %= 3; print x;", "1.0"),
+        ],
+    )
+    def test_compound_assignment(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_it_means_the_same_as_the_long_form(self, capsys):
+        run("var a = 7; a += 3; var b = 7; b = b + 3; print a == b;")
+
+        assert output(capsys) == ["true"]
+
+    def test_strings_are_concatenated(self, capsys):
+        run('var s = "a"; s += "b"; s += "c"; print s;')
+
+        assert output(capsys) == ["abc"]
+
+    def test_the_right_side_is_evaluated_first(self, capsys):
+        run("var x = 1; x += 2 * 3; print x;")
+
+        assert output(capsys) == ["7.0"]
+
+    def test_it_is_an_expression(self, capsys):
+        run("var x = 1; print x += 2;")
+
+        assert output(capsys) == ["3.0"]
+
+    def test_it_updates_a_local(self, capsys):
+        run("{ var x = 1; x += 1; x *= 10; print x; }")
+
+        assert output(capsys) == ["20.0"]
+
+    def test_it_updates_a_captured_variable(self, capsys):
+        run(
+            """
+            fun counter() {
+                var n = 0;
+                fun increment() {
+                    n += 2;
+                    return n;
+                }
+                return increment;
+            }
+
+            var next = counter();
+            print next();
+            print next();
+            """
+        )
+
+        assert output(capsys) == ["2.0", "4.0"]
+
+    def test_it_works_as_a_for_increment(self, capsys):
+        run("var total = 0; for (var i = 1; i < 4; i += 1) { total += i; } print total;")
+
+        assert output(capsys) == ["6.0"]
+
+    def test_numbers_and_strings_cannot_be_mixed(self):
+        with pytest.raises(LoxRuntimeError):
+            run('var x = 1; x += "a";')
+
+    def test_assigning_to_an_undefined_variable_fails(self):
+        with pytest.raises(LoxRuntimeError):
+            run("x += 1;")
+
+    def test_an_invalid_target_is_a_syntax_error(self):
+        with pytest.raises(SyntaxError):
+            run("1 += 2;")

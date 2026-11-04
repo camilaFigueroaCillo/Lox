@@ -2,6 +2,7 @@ from lox.parsing.Statement import *
 from lox.scanning.Token import Token
 from lox.parsing.Expression import *
 from lox.scanning.TokenType import TokenType
+from lox.scanning.constants import COMPOUND_ASSIGNMENT_OPERATORS
 
 class Parser():
     def __init__(self, tokens: list[Token]):
@@ -217,7 +218,6 @@ class Parser():
     def parse_expression(self) -> Expression:
         return self.parse_assignment()
 
-    # assignment     → IDENTIFIER "=" assignment | logic_or ;
     def parse_assignment(self) -> Expression:
         left = self.parse_logic_or()
 
@@ -229,6 +229,13 @@ class Parser():
                 self.next()
                 right = self.parse_assignment()
                 return Assignment(left.name, right, token.line)
+            elif token.token_type in COMPOUND_ASSIGNMENT_OPERATORS:
+                if not isinstance(left, Variable):
+                    raise SyntaxError(f"Invalid assignment target: `{left}`")
+                self.next()
+                right = self.parse_assignment()
+                operator = COMPOUND_ASSIGNMENT_OPERATORS[token.token_type]
+                return Assignment(left.name, Binary(left, operator, right, token.line), token.line)
             else:
                 self.position -= 1
 
