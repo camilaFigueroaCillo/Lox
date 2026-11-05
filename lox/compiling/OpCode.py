@@ -37,6 +37,7 @@ class OpCode(IntEnum):
     OP_GET_PROPERTY = 33
     OP_SET_PROPERTY = 34
     OP_GET_SUPER = 35
+    OP_DUP = 36
 
     def __str__(self) -> str:
         return self.name

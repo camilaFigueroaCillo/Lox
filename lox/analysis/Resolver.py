@@ -5,6 +5,7 @@ from lox.parsing.Expression import (
     Assignment,
     Binary,
     Call,
+    CompoundSet,
     Expression,
     Get,
     Grouping,
@@ -201,7 +202,7 @@ class Resolver():
             case Get():
                 self.resolve_expression(expression.target)
 
-            case Set():
+            case Set() | CompoundSet():
                 self.resolve_expression(expression.value)
                 self.resolve_expression(expression.target)
 

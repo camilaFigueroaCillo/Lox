@@ -8,6 +8,7 @@ from lox.parsing.Expression import (
     Assignment,
     Binary,
     Call,
+    CompoundSet,
     Expression,
     Get,
     Grouping,
@@ -176,6 +177,9 @@ class Interpreter():
                 target.set(expression.name, value)
                 return value
 
+            case CompoundSet():
+                return self.evaluate_compound_set(expression)
+
             case This():
                 return self.look_up_name(expression, "this")
 
@@ -193,6 +197,19 @@ class Interpreter():
         if distance is None:
             return self.globals.get(name, expression.line)
         return self.environment.get_at(distance, name)
+
+    def evaluate_compound_set(self, expression: CompoundSet) -> Any:
+        target = self.evaluate(expression.target)
+
+        if not isinstance(target, LoxInstance):
+            raise LoxRuntimeError("Only instances have properties.", expression.line)
+
+        current = target.get(expression.name, expression.line)
+        right = self.evaluate(expression.value)
+        value = self.apply_binary(expression.operator, current, right, expression.line)
+
+        target.set(expression.name, value)
+        return value
 
     def evaluate_super(self, expression: Super) -> Any:
         distance = self.locals[expression]
@@ -222,12 +239,13 @@ class Interpreter():
         left = self.evaluate(expression.left)
         right = self.evaluate(expression.right)
 
-        operator = expression.operator
+        return self.apply_binary(expression.operator, left, right, expression.line)
 
+    def apply_binary(self, operator: TokenType, left: Any, right: Any, line: int | None) -> Any:
         if operator == TokenType.PLUS:
             if is_number(left, right) or is_string(left, right):
                 return left + right
-            raise LoxRuntimeError("Operands must be two numbers or two strings.", expression.line)
+            raise LoxRuntimeError("Operands must be two numbers or two strings.", line)
 
         if operator == TokenType.EQUAL_EQUAL:
             return is_equal(left, right)
@@ -235,7 +253,7 @@ class Interpreter():
         if operator == TokenType.BANG_EQUAL:
             return not is_equal(left, right)
 
-        self.check_number_operands(expression.line, left, right)
+        self.check_number_operands(line, left, right)
 
         match operator:
             case TokenType.MINUS:
@@ -244,11 +262,11 @@ class Interpreter():
                 return left * right
             case TokenType.SLASH:
                 if right == 0:
-                    raise LoxRuntimeError("Division by zero.", expression.line)
+                    raise LoxRuntimeError("Division by zero.", line)
                 return left / right
             case TokenType.PERCENT:
                 if right == 0:
-                    raise LoxRuntimeError("Division by zero.", expression.line)
+                    raise LoxRuntimeError("Division by zero.", line)
                 return left % right
             case TokenType.GREATER:
                 return left > right
@@ -259,7 +277,7 @@ class Interpreter():
             case TokenType.LESS_EQUAL:
                 return left <= right
 
-        raise LoxRuntimeError(f"Unknown binary operator: {operator}", expression.line)
+        raise LoxRuntimeError(f"Unknown binary operator: {operator}", line)
 
     def evaluate_logic(self, expression: Logic) -> Any:
         left = self.evaluate(expression.left)

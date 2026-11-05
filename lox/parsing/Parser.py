@@ -269,11 +269,17 @@ class Parser():
                 right = self.parse_assignment()
                 return Assignment(left.name, right, token.line)
             elif token.token_type in COMPOUND_ASSIGNMENT_OPERATORS:
+                operator = COMPOUND_ASSIGNMENT_OPERATORS[token.token_type]
+
+                if isinstance(left, Get):
+                    self.next()
+                    right = self.parse_assignment()
+                    return CompoundSet(left.target, left.name, operator, right, token.line)
+
                 if not isinstance(left, Variable):
                     raise SyntaxError(f"Invalid assignment target: `{left}`")
                 self.next()
                 right = self.parse_assignment()
-                operator = COMPOUND_ASSIGNMENT_OPERATORS[token.token_type]
                 return Assignment(left.name, Binary(left, operator, right, token.line), token.line)
             else:
                 self.position -= 1

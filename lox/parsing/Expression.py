@@ -95,6 +95,17 @@ class Set(Expression):
     def __str__(self):
         return f"Set<{self.target}.{self.name} = {self.value}>"
 
+class CompoundSet(Expression):
+    def __init__(self, target: Expression, name: str, operator: TokenType, value: Expression, line: int | None = None):
+        self.target = target
+        self.name = name
+        self.operator = operator
+        self.value = value
+        self.line = line
+
+    def __str__(self):
+        return f"CompoundSet<{self.target}.{self.name} {self.operator} {self.value}>"
+
 class This(Expression):
     def __init__(self, line: int | None = None):
         self.line = line

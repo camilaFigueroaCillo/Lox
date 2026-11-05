@@ -799,7 +799,17 @@ class Compiler():
         line = name_token.line
         index = self.make_constant(name_token.raw_lexeme, line)
 
-        if self.match(TokenType.EQUAL):
+        compound = self.match_compound_assignment()
+
+        if compound is not None:
+            self.emit(OpCode.OP_DUP, line)
+            self.emit(OpCode.OP_GET_PROPERTY, line)
+            self.emit(index, line)
+            self.expression()
+            self.emit(compound, line)
+            self.emit(OpCode.OP_SET_PROPERTY, line)
+            self.emit(index, line)
+        elif self.match(TokenType.EQUAL):
             self.expression()
             self.emit(OpCode.OP_SET_PROPERTY, line)
             self.emit(index, line)

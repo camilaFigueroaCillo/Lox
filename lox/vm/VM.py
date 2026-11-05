@@ -254,6 +254,9 @@ class VM():
                     self.close_upvalues(len(self.stack) - 1)
                     self.pop()
 
+                case OpCode.OP_DUP:
+                    self.push(self.peek(0))
+
                 case OpCode.OP_CLASS:
                     self.push(LoxClass(self.read_constant()))
 

@@ -636,3 +636,108 @@ class TestClassRuntimeErrors:
     def test_runtime_error(self, source):
         with pytest.raises(LoxRuntimeError):
             run(source)
+
+
+class TestCompoundPropertyAssignment:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("c.n += 2; print c.n;", "12.0"),
+            ("c.n -= 2; print c.n;", "8.0"),
+            ("c.n *= 2; print c.n;", "20.0"),
+            ("c.n /= 2; print c.n;", "5.0"),
+            ("c.n %= 3; print c.n;", "1.0"),
+            ("print c.n += 2;", "12.0"),
+            ("c.n += 2 * 3; print c.n;", "16.0"),
+        ],
+    )
+    def test_compound_assignment_on_a_field(self, source, expected, capsys):
+        run("class C { init() { this.n = 10; } } var c = C();" + source)
+
+        assert output(capsys) == [expected]
+
+    def test_strings_are_concatenated(self, capsys):
+        run('class C { init() { this.s = "a"; } } var c = C(); c.s += "b"; print c.s;')
+
+        assert output(capsys) == ["ab"]
+
+    def test_it_works_on_this_inside_a_method(self, capsys):
+        run(
+            """
+            class Counter {
+                init() { this.n = 0; }
+                bump() { this.n += 1; return this.n; }
+            }
+            var counter = Counter();
+            print counter.bump();
+            print counter.bump();
+            """
+        )
+
+        assert output(capsys) == ["1.0", "2.0"]
+
+    def test_it_works_on_an_inherited_field(self, capsys):
+        run(
+            """
+            class A { init() { this.n = 1; } }
+            class B < A { bump() { this.n += 7; return this.n; } }
+            print B().bump();
+            """
+        )
+
+        assert output(capsys) == ["8.0"]
+
+    def test_it_works_on_a_nested_property(self, capsys):
+        run(
+            """
+            class Inner { init() { this.n = 1; } }
+            class Outer { init() { this.inner = Inner(); } }
+            var outer = Outer();
+            outer.inner.n += 5;
+            print outer.inner.n;
+            """
+        )
+
+        assert output(capsys) == ["6.0"]
+
+    def test_the_target_is_evaluated_exactly_once(self, capsys):
+        run(
+            """
+            class C { init() { this.n = 1; } }
+            var c = C();
+            var calls = 0;
+            fun target() { calls = calls + 1; return c; }
+            target().n += 10;
+            print calls;
+            print c.n;
+            """
+        )
+
+        assert output(capsys) == ["1.0", "11.0"]
+
+    def test_it_means_the_same_as_the_long_form(self, capsys):
+        run(
+            """
+            class C { init() { this.n = 7; } }
+            var a = C();
+            var b = C();
+            a.n += 3;
+            b.n = b.n + 3;
+            print a.n == b.n;
+            """
+        )
+
+        assert output(capsys) == ["true"]
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "class C {} var c = C(); c.n += 1;",
+            "var a = 1; a.n += 1;",
+            'class C { init() { this.n = 1; } } var c = C(); c.n += "a";',
+            "class C { init() { this.n = 1; } } var c = C(); c.n /= 0;",
+        ],
+    )
+    def test_runtime_error(self, source):
+        with pytest.raises(LoxRuntimeError):
+            run(source)
