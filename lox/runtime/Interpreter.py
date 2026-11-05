@@ -9,15 +9,21 @@ from lox.parsing.Expression import (
     Binary,
     Call,
     Expression,
+    Get,
     Grouping,
     Literal,
     Logic,
+    Set,
+    Super,
+    This,
     Unary,
     Variable,
 )
+from lox.runtime.Class import LoxClass, LoxInstance
 from lox.runtime.Function import Callable, Function, Return
 from lox.parsing.Statement import (
     BlockStatement,
+    ClassDeclarationStatement,
     ExpressionStatement,
     FunDeclarationStatement,
     IfStatement,
@@ -76,6 +82,9 @@ class Interpreter():
             case FunDeclarationStatement():
                 self.environment.define(statement.name, Function(statement, self.environment))
 
+            case ClassDeclarationStatement():
+                self.execute_class(statement)
+
             case ReturnStatement():
                 value = None
                 if statement.value is not None:
@@ -84,6 +93,31 @@ class Interpreter():
 
             case _:
                 raise LoxRuntimeError(f"Unknown statement: {statement}")
+
+    def execute_class(self, statement: ClassDeclarationStatement) -> None:
+        superclass = None
+
+        if statement.superclass is not None:
+            superclass = self.evaluate(statement.superclass)
+            if not isinstance(superclass, LoxClass):
+                raise LoxRuntimeError("Superclass must be a class.", statement.superclass.line)
+
+        self.environment.define(statement.name, None)
+
+        if superclass is not None:
+            self.environment = Environment(enclosing=self.environment)
+            self.environment.define("super", superclass)
+
+        methods = {}
+        for method in statement.methods:
+            methods[method.name] = Function(method, self.environment, method.name == "init")
+
+        klass = LoxClass(statement.name, superclass, methods)
+
+        if superclass is not None:
+            self.environment = self.environment.enclosing
+
+        self.environment.assign(statement.name, klass, statement.line)
 
     def execute_block(self, statements: list[Statement], environment: Environment) -> None:
         previous = self.environment
@@ -128,14 +162,48 @@ class Interpreter():
             case Call():
                 return self.evaluate_call(expression)
 
+            case Get():
+                target = self.evaluate(expression.target)
+                if not isinstance(target, LoxInstance):
+                    raise LoxRuntimeError("Only instances have properties.", expression.line)
+                return target.get(expression.name, expression.line)
+
+            case Set():
+                target = self.evaluate(expression.target)
+                if not isinstance(target, LoxInstance):
+                    raise LoxRuntimeError("Only instances have fields.", expression.line)
+                value = self.evaluate(expression.value)
+                target.set(expression.name, value)
+                return value
+
+            case This():
+                return self.look_up_name(expression, "this")
+
+            case Super():
+                return self.evaluate_super(expression)
+
             case _:
                 raise LoxRuntimeError(f"Unknown expression: {expression}")
 
     def look_up_variable(self, expression: Variable) -> Any:
+        return self.look_up_name(expression, expression.name)
+
+    def look_up_name(self, expression: Expression, name: str) -> Any:
         distance = self.locals.get(expression)
         if distance is None:
-            return self.globals.get(expression.name, expression.line)
-        return self.environment.get_at(distance, expression.name)
+            return self.globals.get(name, expression.line)
+        return self.environment.get_at(distance, name)
+
+    def evaluate_super(self, expression: Super) -> Any:
+        distance = self.locals[expression]
+        superclass = self.environment.get_at(distance, "super")
+        instance = self.environment.get_at(distance - 1, "this")
+
+        method = superclass.find_method(expression.method)
+        if method is None:
+            raise LoxRuntimeError(f"Undefined property '{expression.method}'.", expression.line)
+
+        return method.bind(instance)
 
     def evaluate_unary(self, expression: Unary) -> Any:
         right = self.evaluate(expression.right)

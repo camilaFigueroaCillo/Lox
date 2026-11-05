@@ -13,6 +13,11 @@ OPERAND_COUNT = {
     OpCode.OP_GET_LOCAL: 1,
     OpCode.OP_SET_LOCAL: 1,
     OpCode.OP_CLOSURE: 1,
+    OpCode.OP_CLASS: 1,
+    OpCode.OP_METHOD: 1,
+    OpCode.OP_GET_PROPERTY: 1,
+    OpCode.OP_SET_PROPERTY: 1,
+    OpCode.OP_GET_SUPER: 1,
     OpCode.OP_CALL: 1,
     OpCode.OP_GET_UPVALUE: 1,
     OpCode.OP_SET_UPVALUE: 1,
@@ -44,12 +49,22 @@ class Chunk():
         opcode = OpCode(self.bytes[offset])
         operands = OPERAND_COUNT.get(opcode, 0)
 
+        if opcode is OpCode.OP_CLOSURE:
+            function = self.constants[self.bytes[offset + 1]]
+            text = f"{opcode}<{stringify(function)}>"
+            return text, offset + 2 + 2 * len(function.upvalues)
+
         if opcode in (
             OpCode.OP_CONSTANT,
             OpCode.OP_DEFINE_GLOBAL,
             OpCode.OP_GET_GLOBAL,
             OpCode.OP_SET_GLOBAL,
             OpCode.OP_CLOSURE,
+            OpCode.OP_CLASS,
+            OpCode.OP_METHOD,
+            OpCode.OP_GET_PROPERTY,
+            OpCode.OP_SET_PROPERTY,
+            OpCode.OP_GET_SUPER,
         ):
             index = self.bytes[offset + 1]
             text = f"{opcode}<{stringify(self.constants[index])}>"

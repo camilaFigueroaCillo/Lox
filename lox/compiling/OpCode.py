@@ -31,6 +31,12 @@ class OpCode(IntEnum):
     OP_SET_UPVALUE = 27
     OP_CLOSE_UPVALUE = 28
     OP_RETURN = 29
+    OP_CLASS = 30
+    OP_INHERIT = 31
+    OP_METHOD = 32
+    OP_GET_PROPERTY = 33
+    OP_SET_PROPERTY = 34
+    OP_GET_SUPER = 35
 
     def __str__(self) -> str:
         return self.name

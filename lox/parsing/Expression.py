@@ -76,3 +76,36 @@ class Call(Expression):
     def __str__(self):
         args = ', '.join(str(arg) for arg in self.arguments)
         return f"Call<{self.callee}({args})>"
+class Get(Expression):
+    def __init__(self, target: Expression, name: str, line: int | None = None):
+        self.target = target
+        self.name = name
+        self.line = line
+
+    def __str__(self):
+        return f"Get<{self.target}.{self.name}>"
+
+class Set(Expression):
+    def __init__(self, target: Expression, name: str, value: Expression, line: int | None = None):
+        self.target = target
+        self.name = name
+        self.value = value
+        self.line = line
+
+    def __str__(self):
+        return f"Set<{self.target}.{self.name} = {self.value}>"
+
+class This(Expression):
+    def __init__(self, line: int | None = None):
+        self.line = line
+
+    def __str__(self):
+        return "This"
+
+class Super(Expression):
+    def __init__(self, method: str, line: int | None = None):
+        self.method = method
+        self.line = line
+
+    def __str__(self):
+        return f"Super<{self.method}>"

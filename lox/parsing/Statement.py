@@ -1,4 +1,4 @@
-from lox.parsing.Expression import Expression
+from lox.parsing.Expression import Expression, Variable
 
 class Statement():
     pass
@@ -70,3 +70,14 @@ class FunDeclarationStatement(Statement):
     def __repr__(self) -> str:
         params = ", ".join(str(param) for param in self.parameters)
         return f"FUN fn<{self.name}({params})> {{ {('; '.join(str(stmt) for stmt in self.body.statements))} }}"
+
+class ClassDeclarationStatement(Statement):
+    def __init__(self, name: str, superclass: Variable | None, methods: list[FunDeclarationStatement], line: int | None = None):
+        self.name = name
+        self.superclass = superclass
+        self.methods = methods
+        self.line = line
+
+    def __repr__(self) -> str:
+        inherits = f" < {self.superclass.name}" if self.superclass else ""
+        return f"CLASS {self.name}{inherits} {{ {'; '.join(repr(method) for method in self.methods)} }}"

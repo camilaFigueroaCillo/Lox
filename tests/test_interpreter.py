@@ -447,3 +447,192 @@ class TestCompoundAssignment:
     def test_an_invalid_target_is_a_syntax_error(self):
         with pytest.raises(SyntaxError):
             run("1 += 2;")
+
+
+class TestClasses:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("class A {} print A;", "A"),
+            ("class A {} print A();", "A instance"),
+            ("class A { m() { return 1; } } print A().m();", "1.0"),
+            ("class A { init(x) { this.x = x; } } print A(5).x;", "5.0"),
+            ("class A {} var a = A(); a.n = 7; print a.n;", "7.0"),
+            ("class A { m() { return this.n; } } var a = A(); a.n = 7; print a.m();", "7.0"),
+            ("class A { a() { return 1; } b() { return this.a() + 1; } } print A().b();", "2.0"),
+            ("class A { m() { return 1; } } print A().m;", "<fn m>"),
+            ("class A { m() { return this; } } var a = A(); print a.m() == a;", "true"),
+            ("class A {} print A() == A();", "false"),
+            ("class A { init() { this.n = 1; } } print A().init().n;", "1.0"),
+            ("class A { init() { return; this.n = 1; } } print A();", "A instance"),
+        ],
+    )
+    def test_classes(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_a_field_shadows_a_method(self, capsys):
+        run("class A { m() { return 1; } } var a = A(); a.m = 5; print a.m;")
+
+        assert output(capsys) == ["5.0"]
+
+    def test_a_bound_method_keeps_its_receiver(self, capsys):
+        run("class A { m() { return this.n; } } var a = A(); a.n = 3; var f = a.m; print f();")
+
+        assert output(capsys) == ["3.0"]
+
+    def test_a_method_can_capture_this_in_a_closure(self, capsys):
+        run(
+            """
+            class A {
+                m() {
+                    fun inner() { return this.n; }
+                    return inner();
+                }
+            }
+            var a = A();
+            a.n = 4;
+            print a.m();
+            """
+        )
+
+        assert output(capsys) == ["4.0"]
+
+    def test_a_class_can_be_local(self, capsys):
+        run("{ class Local { m() { return 9; } } print Local().m(); }")
+
+        assert output(capsys) == ["9.0"]
+
+    def test_a_class_can_be_returned_from_a_function(self, capsys):
+        run("fun maker() { class A { m() { return 42; } } return A; } print maker()().m();")
+
+        assert output(capsys) == ["42.0"]
+
+    def test_instances_keep_separate_fields(self, capsys):
+        run(
+            """
+            class Box { init(v) { this.v = v; } }
+            var a = Box(1);
+            var b = Box(2);
+            print a.v;
+            print b.v;
+            """
+        )
+
+        assert output(capsys) == ["1.0", "2.0"]
+
+
+class TestInheritance:
+    def test_a_subclass_inherits_methods(self, capsys):
+        run("class A { m() { return 1; } } class B < A {} print B().m();")
+
+        assert output(capsys) == ["1.0"]
+
+    def test_a_subclass_overrides_methods(self, capsys):
+        run("class A { m() { return 1; } } class B < A { m() { return 2; } } print B().m();")
+
+        assert output(capsys) == ["2.0"]
+
+    def test_super_calls_the_overridden_method(self, capsys):
+        run(
+            """
+            class A { m() { return "A"; } }
+            class B < A { m() { return super.m() + "B"; } }
+            print B().m();
+            """
+        )
+
+        assert output(capsys) == ["AB"]
+
+    def test_super_walks_a_chain(self, capsys):
+        run(
+            """
+            class A { m() { return 1; } }
+            class B < A { m() { return super.m() + 1; } }
+            class C < B { m() { return super.m() + 1; } }
+            print C().m();
+            """
+        )
+
+        assert output(capsys) == ["3.0"]
+
+    def test_super_can_be_captured_in_a_closure(self, capsys):
+        run(
+            """
+            class A { m() { return "A"; } }
+            class B < A {
+                m() {
+                    fun inner() { return super.m(); }
+                    return inner();
+                }
+            }
+            print B().m();
+            """
+        )
+
+        assert output(capsys) == ["A"]
+
+    def test_an_initializer_can_call_super(self, capsys):
+        run(
+            """
+            class A { init() { this.n = 1; } }
+            class B < A { init() { super.init(); this.n = this.n + 10; } }
+            print B().n;
+            """
+        )
+
+        assert output(capsys) == ["11.0"]
+
+    def test_an_inherited_initializer_is_used(self, capsys):
+        run("class A { init(x) { this.x = x; } } class B < A {} print B(3).x;")
+
+        assert output(capsys) == ["3.0"]
+
+
+class TestClassStaticErrors:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "print this;",
+            "fun f() { return this; }",
+            "print super.x;",
+            "fun f() { return super.x; }",
+            "class A { m() { return super.m(); } }",
+            "class A < A {}",
+            "class A { init() { return 1; } }",
+        ],
+    )
+    def test_resolve_error(self, source):
+        with pytest.raises(LoxResolveError):
+            resolve(source)
+
+    def test_this_inside_a_method_is_valid(self):
+        resolve("class A { m() { return this; } }")
+
+    def test_super_inside_a_subclass_is_valid(self):
+        resolve("class A { m() { return 1; } } class B < A { m() { return super.m(); } }")
+
+    def test_a_bare_return_inside_an_initializer_is_valid(self):
+        resolve("class A { init() { return; } }")
+
+
+class TestClassRuntimeErrors:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "var a = 1; print a.x;",
+            'print "a".x;',
+            "var a = 1; a.x = 2;",
+            "class A {} print A().x;",
+            "class A {} print A().x.y;",
+            "class A {} class B < A { m() { return super.missing(); } } B().m();",
+            "var n = 1; class A < n {}",
+            "class A {} A(1);",
+            "class A { init(x) { this.x = x; } } A();",
+            "class A { m() { return 1; } } A().m(1);",
+        ],
+    )
+    def test_runtime_error(self, source):
+        with pytest.raises(LoxRuntimeError):
+            run(source)

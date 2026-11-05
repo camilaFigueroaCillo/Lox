@@ -504,6 +504,47 @@ class TestBothBackendsAgree:
             print next();
             print next();
             """,
+            "class A {} print A;",
+            "class A {} print A();",
+            "class A { m() { return 1; } } print A().m();",
+            "class A { m() { return 1; } } print A().m;",
+            "class A { init(x) { this.x = x; } } print A(5).x;",
+            "class A {} var a = A(); a.n = 7; print a.n;",
+            "class A { m() { return this.n; } } var a = A(); a.n = 7; print a.m();",
+            "class A { m() { return this; } } var a = A(); print a.m() == a;",
+            "class A {} print A() == A();",
+            "class A { m() { return 1; } } var a = A(); a.m = 5; print a.m;",
+            "{ class Local { m() { return 9; } } print Local().m(); }",
+            "fun maker() { class A { m() { return 42; } } return A; } print maker()().m();",
+            """
+            class A { m() { return "A"; } }
+            class B < A { m() { return super.m() + "B"; } }
+            class C < B { m() { return super.m() + "C"; } }
+            print C().m();
+            """,
+            """
+            class A { init() { this.n = 1; } }
+            class B < A { init() { super.init(); this.n = this.n + 10; } }
+            print B().n;
+            """,
+            """
+            class A { m() { return "A"; } }
+            class B < A {
+                m() {
+                    fun inner() { return super.m(); }
+                    return inner();
+                }
+            }
+            print B().m();
+            """,
+            """
+            class Queue {
+                init() { this.items = ""; }
+                push(item) { this.items = this.items + item + ","; return this; }
+                dump() { return this.items; }
+            }
+            print Queue().push("a").push("b").dump();
+            """,
         ],
     )
 
@@ -682,6 +723,24 @@ class TestBothBackendsAgreeOnErrors:
             "print (1;",
             "{ var a = 1;",
             "print 1; print undefined_name; print 2;",
+            "print this;",
+            "fun f() { return this; }",
+            "print super.x;",
+            "class A { m() { return super.m(); } }",
+            "class A < A {}",
+            "class A { init() { return 1; } }",
+            "var a = 1; print a.x;",
+            "var a = 1; a.x = 2;",
+            "class A {} print A().x;",
+            "class A {} A(1);",
+            "class A { init(x) { this.x = x; } } A();",
+            "class A { m() { return 1; } } A().m(1);",
+            "var n = 1; class A < n {}",
+            "class A {} class B < A { m() { return super.missing(); } } B().m();",
+            "class A { m() { return 1; }",
+            "{ { }",
+            "class A {",
+            "class {}",
         ],
     )
     def test_same_program_same_exit_code_and_output(self, source, capsys):
@@ -711,3 +770,247 @@ class TestBothBackendsAgreeOnErrors:
         assert tree_walk_code == 0
         assert bytecode_code == 0
         assert tree_walk_out == bytecode_out
+
+
+class TestClasses:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("class A {} print A;", "A"),
+            ("class A {} print A();", "A instance"),
+            ("class A { m() { return 1; } } print A().m();", "1.0"),
+            ("class A { init(x) { this.x = x; } } print A(5).x;", "5.0"),
+            ("class A {} var a = A(); a.n = 7; print a.n;", "7.0"),
+            ("class A { m() { return this.n; } } var a = A(); a.n = 7; print a.m();", "7.0"),
+            ("class A { a() { return 1; } b() { return this.a() + 1; } } print A().b();", "2.0"),
+            ("class A { m() { return 1; } } print A().m;", "<fn m>"),
+            ("class A { m() { return this; } } var a = A(); print a.m() == a;", "true"),
+            ("class A {} print A() == A();", "false"),
+            ("class A { init() { this.n = 1; } } print A().init().n;", "1.0"),
+            ("class A { init() { return; this.n = 1; } } print A();", "A instance"),
+        ],
+    )
+    def test_classes(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_a_field_shadows_a_method(self, capsys):
+        run("class A { m() { return 1; } } var a = A(); a.m = 5; print a.m;")
+
+        assert output(capsys) == ["5.0"]
+
+    def test_a_bound_method_keeps_its_receiver(self, capsys):
+        run("class A { m() { return this.n; } } var a = A(); a.n = 3; var f = a.m; print f();")
+
+        assert output(capsys) == ["3.0"]
+
+    def test_a_method_can_capture_this_in_a_closure(self, capsys):
+        run(
+            """
+            class A {
+                m() {
+                    fun inner() { return this.n; }
+                    return inner();
+                }
+            }
+            var a = A();
+            a.n = 4;
+            print a.m();
+            """
+        )
+
+        assert output(capsys) == ["4.0"]
+
+    def test_a_class_can_be_local(self, capsys):
+        run("{ class Local { m() { return 9; } } print Local().m(); }")
+
+        assert output(capsys) == ["9.0"]
+
+    def test_a_class_can_be_returned_from_a_function(self, capsys):
+        run("fun maker() { class A { m() { return 42; } } return A; } print maker()().m();")
+
+        assert output(capsys) == ["42.0"]
+
+    def test_instances_keep_separate_fields(self, capsys):
+        run(
+            """
+            class Box { init(v) { this.v = v; } }
+            var a = Box(1);
+            var b = Box(2);
+            print a.v;
+            print b.v;
+            """
+        )
+
+        assert output(capsys) == ["1.0", "2.0"]
+
+
+class TestInheritance:
+    def test_a_subclass_inherits_methods(self, capsys):
+        run("class A { m() { return 1; } } class B < A {} print B().m();")
+
+        assert output(capsys) == ["1.0"]
+
+    def test_a_subclass_overrides_methods(self, capsys):
+        run("class A { m() { return 1; } } class B < A { m() { return 2; } } print B().m();")
+
+        assert output(capsys) == ["2.0"]
+
+    def test_super_calls_the_overridden_method(self, capsys):
+        run(
+            """
+            class A { m() { return "A"; } }
+            class B < A { m() { return super.m() + "B"; } }
+            print B().m();
+            """
+        )
+
+        assert output(capsys) == ["AB"]
+
+    def test_super_walks_a_chain(self, capsys):
+        run(
+            """
+            class A { m() { return 1; } }
+            class B < A { m() { return super.m() + 1; } }
+            class C < B { m() { return super.m() + 1; } }
+            print C().m();
+            """
+        )
+
+        assert output(capsys) == ["3.0"]
+
+    def test_super_can_be_captured_in_a_closure(self, capsys):
+        run(
+            """
+            class A { m() { return "A"; } }
+            class B < A {
+                m() {
+                    fun inner() { return super.m(); }
+                    return inner();
+                }
+            }
+            print B().m();
+            """
+        )
+
+        assert output(capsys) == ["A"]
+
+    def test_an_initializer_can_call_super(self, capsys):
+        run(
+            """
+            class A { init() { this.n = 1; } }
+            class B < A { init() { super.init(); this.n = this.n + 10; } }
+            print B().n;
+            """
+        )
+
+        assert output(capsys) == ["11.0"]
+
+    def test_an_inherited_initializer_is_used(self, capsys):
+        run("class A { init(x) { this.x = x; } } class B < A {} print B(3).x;")
+
+        assert output(capsys) == ["3.0"]
+
+
+class TestClassStaticErrors:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "print this;",
+            "fun f() { return this; }",
+            "print super.x;",
+            "fun f() { return super.x; }",
+            "class A { m() { return super.m(); } }",
+            "class A < A {}",
+            "class A { init() { return 1; } }",
+        ],
+    )
+    def test_compile_error(self, source):
+        with pytest.raises(SyntaxError):
+            compile_source(source)
+
+    def test_this_inside_a_method_is_valid(self):
+        compile_source("class A { m() { return this; } }")
+
+    def test_super_inside_a_subclass_is_valid(self):
+        compile_source("class A { m() { return 1; } } class B < A { m() { return super.m(); } }")
+
+    def test_a_bare_return_inside_an_initializer_is_valid(self):
+        compile_source("class A { init() { return; } }")
+
+    def test_a_class_statement_leaves_the_stack_as_it_was(self):
+        vm = run("class A { m() { return 1; } } class B < A { m() { return super.m(); } }")
+
+        assert vm.stack == []
+
+    def test_an_initializer_implicitly_returns_this(self):
+        chunk = compile_source("class A { init() { 1; } }")
+        method = [c for c in chunk.constants if hasattr(c, "chunk")][0]
+
+        assert method.chunk.disassemble()[-2:] == [
+            "0003| OP_GET_LOCAL<0>",
+            "0005| OP_RETURN",
+        ]
+
+    def test_a_plain_method_implicitly_returns_nil(self):
+        chunk = compile_source("class A { m() { 1; } }")
+        method = [c for c in chunk.constants if hasattr(c, "chunk")][0]
+
+        assert method.chunk.disassemble()[-2:] == [
+            "0003| OP_NIL",
+            "0004| OP_RETURN",
+        ]
+
+
+class TestClassRuntimeErrors:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "var a = 1; print a.x;",
+            'print "a".x;',
+            "var a = 1; a.x = 2;",
+            "class A {} print A().x;",
+            "class A {} print A().x.y;",
+            "class A {} class B < A { m() { return super.missing(); } } B().m();",
+            "var n = 1; class A < n {}",
+            "class A {} A(1);",
+            "class A { init(x) { this.x = x; } } A();",
+            "class A { m() { return 1; } } A().m(1);",
+        ],
+    )
+    def test_runtime_error(self, source):
+        with pytest.raises(LoxRuntimeError):
+            run(source)
+
+
+class TestDisassembler:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "fun outer() { var x = 1; fun inner() { return x; } return inner; }",
+            "class A { m() { return 1; } } class B < A { m() { return super.m(); } }",
+            """
+            fun outer() {
+                var a = 1;
+                var b = 2;
+                fun middle() { fun inner() { return a + b; } return inner; }
+                return middle;
+            }
+            """,
+        ],
+    )
+    def test_a_closure_with_upvalues_disassembles(self, source):
+        listing = compile_source(source).disassemble()
+
+        assert any("OP_CLOSURE" in line for line in listing)
+        assert all("OP_" in line for line in listing)
+
+    def test_upvalue_bytes_are_not_read_as_instructions(self):
+        chunk = compile_source(
+            "class A { m() { return 1; } } class B < A { m() { return super.m(); } }"
+        )
+        listing = chunk.disassemble()
+
+        assert "0022| OP_CLOSURE<<fn m>>" in listing
+        assert "0026| OP_METHOD<m>" in listing

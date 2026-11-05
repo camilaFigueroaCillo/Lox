@@ -1,6 +1,7 @@
 from typing import Any
 
 from lox.compiling.CallFrame import CallFrame
+from lox.compiling.Class import BoundMethod, LoxClass, LoxInstance
 from lox.compiling.Closure import Closure
 from lox.compiling.Upvalue import Upvalue
 from lox.compiling.Function import Function
@@ -67,6 +68,7 @@ class VM():
                 closure=closure,
                 ip=0,
                 slot_start=0,
+                callee_index=0,
             )
         ]
 
@@ -121,8 +123,7 @@ class VM():
 
                     self.close_upvalues(frame.slot_start)
 
-                    callee_index = frame.slot_start - 1
-                    del self.stack[callee_index:]
+                    del self.stack[frame.callee_index:]
 
                     if not self.frames:
                         return
@@ -253,6 +254,55 @@ class VM():
                     self.close_upvalues(len(self.stack) - 1)
                     self.pop()
 
+                case OpCode.OP_CLASS:
+                    self.push(LoxClass(self.read_constant()))
+
+                case OpCode.OP_INHERIT:
+                    superclass = self.peek(1)
+
+                    if not isinstance(superclass, LoxClass):
+                        raise LoxRuntimeError("Superclass must be a class.", self.current_line())
+
+                    self.peek(0).methods.update(superclass.methods)
+                    self.pop()
+
+                case OpCode.OP_METHOD:
+                    name = self.read_constant()
+                    method = self.pop()
+                    self.peek(0).methods[name] = method
+
+                case OpCode.OP_GET_PROPERTY:
+                    name = self.read_constant()
+                    instance = self.peek(0)
+
+                    if not isinstance(instance, LoxInstance):
+                        raise LoxRuntimeError("Only instances have properties.", self.current_line())
+
+                    self.pop()
+
+                    if name in instance.fields:
+                        self.push(instance.fields[name])
+                    else:
+                        self.push(self.bind_method(instance, instance.klass, name))
+
+                case OpCode.OP_SET_PROPERTY:
+                    name = self.read_constant()
+                    instance = self.peek(1)
+
+                    if not isinstance(instance, LoxInstance):
+                        raise LoxRuntimeError("Only instances have fields.", self.current_line())
+
+                    value = self.pop()
+                    self.pop()
+                    instance.fields[name] = value
+                    self.push(value)
+
+                case OpCode.OP_GET_SUPER:
+                    name = self.read_constant()
+                    superclass = self.pop()
+                    instance = self.pop()
+                    self.push(self.bind_method(instance, superclass, name))
+
                 case _:
                     raise LoxRuntimeError(f"Unknown instruction: {instruction}", self.current_line())
 
@@ -260,9 +310,60 @@ class VM():
                 values = ", ".join(stringify(value) for value in self.stack)
                 self.traced.append(f"{offset:04}| STACK [{values}]")
 
+    def bind_method(self, instance: LoxInstance, klass: LoxClass, name: str) -> BoundMethod:
+        method = klass.methods.get(name)
+
+        if method is None:
+            raise LoxRuntimeError(f"Undefined property '{name}'.", self.current_line())
+
+        return BoundMethod(instance, method)
+
     def call(self, argument_count: int) -> None:
         callee_index = len(self.stack) - argument_count - 1
         callee = self.stack[callee_index]
+
+        if isinstance(callee, Closure):
+            function = callee.function
+
+            if argument_count != function.arity:
+                raise LoxRuntimeError(
+                    f"Expected {function.arity} arguments but got {argument_count}.",
+                    self.current_line(),
+                )
+
+            self.frames.append(
+                CallFrame(
+                    closure=callee,
+                    ip=0,
+                    slot_start=callee_index + 1,
+                    callee_index=callee_index,
+                )
+            )
+            return
+
+        if isinstance(callee, BoundMethod):
+            self.stack[callee_index] = callee.receiver
+            self.push_method_frame(callee.method, callee_index, argument_count)
+            return
+
+        if isinstance(callee, LoxClass):
+            instance = LoxInstance(callee)
+            initializer = callee.methods.get("init")
+
+            if initializer is None:
+                if argument_count != 0:
+                    raise LoxRuntimeError(
+                        f"Expected 0 arguments but got {argument_count}.",
+                        self.current_line(),
+                    )
+
+                del self.stack[callee_index:]
+                self.push(instance)
+                return
+
+            self.stack[callee_index] = instance
+            self.push_method_frame(initializer, callee_index, argument_count)
+            return
 
         if isinstance(callee, Native):
             if argument_count != callee.arity:
@@ -276,13 +377,13 @@ class VM():
             self.push(callee.call(arguments))
             return
 
-        if not isinstance(callee, Closure):
-            raise LoxRuntimeError(
-                "Can only call functions and classes.",
-                self.current_line(),
-            )
+        raise LoxRuntimeError(
+            "Can only call functions and classes.",
+            self.current_line(),
+        )
 
-        function = callee.function
+    def push_method_frame(self, closure: Closure, callee_index: int, argument_count: int) -> None:
+        function = closure.function
 
         if argument_count != function.arity:
             raise LoxRuntimeError(
@@ -290,13 +391,14 @@ class VM():
                 self.current_line(),
             )
 
-        frame = CallFrame(
-            closure=callee,
-            ip=0,
-            slot_start=callee_index + 1,
+        self.frames.append(
+            CallFrame(
+                closure=closure,
+                ip=0,
+                slot_start=callee_index,
+                callee_index=callee_index,
+            )
         )
-
-        self.frames.append(frame)
 
     def capture_upvalue(self, location: int) -> Upvalue:
         for upvalue in self.open_upvalues:

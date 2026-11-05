@@ -32,12 +32,19 @@ COMPOUND_ASSIGNMENT_OPCODES = {
     TokenType.PERCENT_EQUAL: OpCode.OP_MODULO,
 }
 
+class ClassContext():
+    def __init__(self, enclosing: 'ClassContext | None' = None):
+        self.enclosing = enclosing
+        self.has_superclass = False
+
 class Compiler():
     def __init__(self, tokens: list[Token], position: int = 0, function: Function | None = None, enclosing: 'Compiler | None' = None,): 
         self.tokens = tokens
         self.position = position
         self.function = function
         self.enclosing = enclosing
+        self.current_class: ClassContext | None = None
+        self.is_initializer = False
 
         self.chunk = function.chunk if function is not None else Chunk()
 
@@ -67,7 +74,10 @@ class Compiler():
             TokenType.FALSE: (self.literal, None, Precedence.NONE),
             TokenType.IDENTIFIER: (self.variable, None, Precedence.NONE),
             TokenType.NIL: (self.literal, None, Precedence.NONE),
-            TokenType.LEFT_PAREN: (self.grouping, self.call, Precedence.CALL)
+            TokenType.LEFT_PAREN: (self.grouping, self.call, Precedence.CALL),
+            TokenType.DOT: (None, self.dot, Precedence.CALL),
+            TokenType.THIS: (self.this_expression, None, Precedence.NONE),
+            TokenType.SUPER: (self.super_expression, None, Precedence.NONE),
         }
 
     def compile(self) -> Chunk:
@@ -88,8 +98,15 @@ class Compiler():
             "Expected '}' after function body.",
         )
 
-        self.emit(OpCode.OP_NIL, closing_brace.line)
+        self.emit_implicit_return_value(closing_brace.line)
         self.emit(OpCode.OP_RETURN, closing_brace.line)
+
+    def emit_implicit_return_value(self, line: int | None = None) -> None:
+        if self.is_initializer:
+            self.emit(OpCode.OP_GET_LOCAL, line)
+            self.emit(0, line)
+        else:
+            self.emit(OpCode.OP_NIL, line)
 
     def peek(self) -> Token:
         return self.tokens[self.position]
@@ -131,12 +148,37 @@ class Compiler():
     def emit(self, byte: int, line: int | None = None) -> None:
         self.chunk.write(byte, line if line is not None else self.previous().line)
 
+    def make_constant(self, value, line: int | None = None) -> int:
+        index = self.chunk.add_constant(value)
+        if index >= MAX_CONSTANTS:
+            raise SyntaxError(f"[line {line}] Too many constants in one chunk.")
+        return index
+
     def emit_constant(self, value, line: int | None = None) -> None:
         index = self.chunk.add_constant(value)
         if index >= MAX_CONSTANTS:
             raise SyntaxError(f"[line {self.previous().line}] Too many constants in one chunk.")
         self.emit(OpCode.OP_CONSTANT, line)
         self.emit(index, line)
+
+    def named_variable(self, name: str, line: int | None = None) -> None:
+        resolved = self.context.resolve_local(name)
+
+        if resolved is not None:
+            slot, _ = resolved
+            self.emit(OpCode.OP_GET_LOCAL, line)
+            self.emit(slot, line)
+            return
+
+        upvalue = self.resolve_upvalue(name)
+
+        if upvalue is not None:
+            self.emit(OpCode.OP_GET_UPVALUE, line)
+            self.emit(upvalue, line)
+            return
+
+        self.emit(OpCode.OP_GET_GLOBAL, line)
+        self.emit(self.make_constant(name, line), line)
 
     def emit_jump(self, opcode: OpCode, line: int | None = None) -> int:
         self.emit(opcode, line)
@@ -226,6 +268,8 @@ class Compiler():
             self.for_statement()
         elif self.match(TokenType.FUN):
             self.function_declaration()
+        elif self.match(TokenType.CLASS):
+            self.class_declaration()
         elif self.match(TokenType.RETURN):
             self.return_statement()
         else:
@@ -407,15 +451,7 @@ class Compiler():
             self.patch_jump(exit_jump)
             self.emit(OpCode.OP_POP, line)
 
-    def function_declaration(self) -> None:
-        line = self.previous().line
-
-        name_token = self.consume(
-            TokenType.IDENTIFIER,
-            "Expected function name.",
-        )
-        name = name_token.raw_lexeme
-
+    def compile_function(self, name: str, line: int | None, is_method: bool, is_initializer: bool) -> None:
         self.consume(
             TokenType.LEFT_PAREN,
             "Expected '(' after function name.",
@@ -459,6 +495,12 @@ class Compiler():
             function=function,
             enclosing=self,
         )
+        function_compiler.current_class = self.current_class
+        function_compiler.is_initializer = is_initializer
+
+        if is_method:
+            function_compiler.context.declare("this")
+            function_compiler.context.mark_initialized()
 
         for parameter in parameters:
             function_compiler.context.declare(
@@ -469,37 +511,108 @@ class Compiler():
         function_compiler.compile_function_body()
 
         self.position = function_compiler.position
-        function_index = self.chunk.add_constant(function)
 
-        if function_index >= MAX_CONSTANTS:
-            raise SyntaxError(
-                f"[line {name_token.line}] Too many constants in one chunk."
-            )
-
-        self.emit(OpCode.OP_CLOSURE, name_token.line)
-        self.emit(function_index, name_token.line)
+        self.emit(OpCode.OP_CLOSURE, line)
+        self.emit(self.make_constant(function, line), line)
 
         for upvalue in function.upvalues:
-            self.emit(1 if upvalue.is_local else 0, name_token.line)
-            self.emit(upvalue.index, name_token.line)
+            self.emit(1 if upvalue.is_local else 0, line)
+            self.emit(upvalue.index, line)
 
-        name_index = self.chunk.add_constant(name)
+    def function_declaration(self) -> None:
+        name_token = self.consume(
+            TokenType.IDENTIFIER,
+            "Expected function name.",
+        )
+        name = name_token.raw_lexeme
 
-        if name_index >= MAX_CONSTANTS:
-            raise SyntaxError(f"[line {name_token.line}] Too many constants in one chunk.")
+        self.compile_function(name, name_token.line, is_method=False, is_initializer=False)
 
         self.emit(OpCode.OP_DEFINE_GLOBAL, name_token.line)
-        self.emit(name_index, name_token.line)
+        self.emit(self.make_constant(name, name_token.line), name_token.line)
+
+    def method(self) -> None:
+        name_token = self.consume(
+            TokenType.IDENTIFIER,
+            "Expected method name.",
+        )
+        name = name_token.raw_lexeme
+
+        self.compile_function(name, name_token.line, is_method=True, is_initializer=(name == "init"))
+
+        self.emit(OpCode.OP_METHOD, name_token.line)
+        self.emit(self.make_constant(name, name_token.line), name_token.line)
+
+    def class_declaration(self) -> None:
+        name_token = self.consume(TokenType.IDENTIFIER, "Expected class name.")
+        name = name_token.raw_lexeme
+        line = name_token.line
+
+        self.emit(OpCode.OP_CLASS, line)
+        self.emit(self.make_constant(name, line), line)
+
+        if self.context.scope_depth > 0:
+            self.context.declare(name)
+            self.context.mark_initialized()
+        else:
+            self.emit(OpCode.OP_DEFINE_GLOBAL, line)
+            self.emit(self.make_constant(name, line), line)
+
+        enclosing_class = self.current_class
+        self.current_class = ClassContext(enclosing_class)
+
+        if self.match(TokenType.LESS):
+            superclass_token = self.consume(TokenType.IDENTIFIER, "Expected superclass name.")
+
+            if superclass_token.raw_lexeme == name:
+                raise SyntaxError(
+                    f"[line {superclass_token.line}] A class can't inherit from itself."
+                )
+
+            self.named_variable(superclass_token.raw_lexeme, superclass_token.line)
+
+            self.context.begin_scope()
+            self.context.declare("super")
+            self.context.mark_initialized()
+
+            self.named_variable(name, line)
+            self.emit(OpCode.OP_INHERIT, superclass_token.line)
+
+            self.current_class.has_superclass = True
+
+        self.named_variable(name, line)
+
+        self.consume(TokenType.LEFT_BRACE, "Expected '{' before class body.")
+
+        while not self.check(TokenType.RIGHT_BRACE) and not self.is_at_end():
+            self.method()
+
+        self.consume(TokenType.RIGHT_BRACE, "Expected '}' after class body.")
+
+        self.emit(OpCode.OP_POP, line)
+
+        if self.current_class.has_superclass:
+            for local in self.context.end_scope():
+                if local.is_captured:
+                    self.emit(OpCode.OP_CLOSE_UPVALUE, line)
+                else:
+                    self.emit(OpCode.OP_POP, line)
+
+        self.current_class = enclosing_class
 
     def return_statement(self) -> None:
+        line = self.previous().line
+
         if self.function is None:
-            raise SyntaxError(
-                f"[line {self.previous().line}] Can't return from top-level code."
-            )
+            raise SyntaxError(f"[line {line}] Can't return from top-level code.")
 
         if self.match(TokenType.SEMICOLON):
-            self.emit(OpCode.OP_NIL)
+            self.emit_implicit_return_value(line)
         else:
+            if self.is_initializer:
+                raise SyntaxError(
+                    f"[line {line}] Can't return a value from an initializer."
+                )
             self.expression()
             self.consume(TokenType.SEMICOLON, "Expected ';' after return value.")
 
@@ -680,6 +793,48 @@ class Compiler():
 
         self.emit(OpCode.OP_CALL, self.previous().line)
         self.emit(argument_count, self.previous().line)
+
+    def dot(self) -> None:
+        name_token = self.consume(TokenType.IDENTIFIER, "Expected property name after '.'.")
+        line = name_token.line
+        index = self.make_constant(name_token.raw_lexeme, line)
+
+        if self.match(TokenType.EQUAL):
+            self.expression()
+            self.emit(OpCode.OP_SET_PROPERTY, line)
+            self.emit(index, line)
+        else:
+            self.emit(OpCode.OP_GET_PROPERTY, line)
+            self.emit(index, line)
+
+    def this_expression(self) -> None:
+        line = self.previous().line
+
+        if self.current_class is None:
+            raise SyntaxError(f"[line {line}] Can't use 'this' outside of a class.")
+
+        self.named_variable("this", line)
+
+    def super_expression(self) -> None:
+        line = self.previous().line
+
+        if self.current_class is None:
+            raise SyntaxError(f"[line {line}] Can't use 'super' outside of a class.")
+
+        if not self.current_class.has_superclass:
+            raise SyntaxError(
+                f"[line {line}] Can't use 'super' in a class with no superclass."
+            )
+
+        self.consume(TokenType.DOT, "Expected '.' after 'super'.")
+        name_token = self.consume(TokenType.IDENTIFIER, "Expected superclass method name.")
+        index = self.make_constant(name_token.raw_lexeme, name_token.line)
+
+        self.named_variable("this", line)
+        self.named_variable("super", line)
+
+        self.emit(OpCode.OP_GET_SUPER, line)
+        self.emit(index, line)
 
     def logical_and(self) -> None:
         line = self.previous().line
