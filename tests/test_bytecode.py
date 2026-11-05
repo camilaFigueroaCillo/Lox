@@ -1,3 +1,5 @@
+import pathlib
+
 import pytest
 
 from lox.analysis.Resolver import Resolver
@@ -1179,3 +1181,22 @@ class TestCompoundPropertyBytecode:
         vm = run("class C { init() { this.n = 1; } } var c = C(); c.n += 1; c.n *= 2;")
 
         assert vm.stack == []
+
+
+EXAMPLES = sorted((pathlib.Path(__file__).parent.parent / "examples").glob("*.lox"))
+
+
+class TestExamplesAgree:
+    def test_the_examples_are_found(self):
+        assert EXAMPLES != []
+
+    @pytest.mark.parametrize("path", EXAMPLES, ids=lambda path: path.name)
+    def test_an_example_runs_the_same_on_both_backends(self, path, capsys):
+        source = path.read_text()
+
+        tree_walk_code, tree_walk_out, _ = tree_walk_result(source, capsys)
+        bytecode_code, bytecode_out, _ = bytecode_result(source, capsys)
+
+        assert tree_walk_code == 0
+        assert bytecode_code == 0
+        assert tree_walk_out == bytecode_out

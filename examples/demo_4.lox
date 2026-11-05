@@ -1,0 +1,144 @@
+class Node {
+    init(value, next) {
+        this.value = value;
+        this.next = next;
+    }
+}
+
+class Queue {
+    init() {
+        this.first = nil;
+        this.last = nil;
+        this.size = 0;
+    }
+
+    push(value) {
+        var node = Node(value, nil);
+
+        if (this.first == nil) {
+            this.first = node;
+        } else {
+            this.last.next = node;
+        }
+
+        this.last = node;
+        this.size += 1;
+        return this;
+    }
+
+    pop() {
+        var node = this.first;
+        this.first = node.next;
+
+        if (this.first == nil) {
+            this.last = nil;
+        }
+
+        this.size -= 1;
+        return node.value;
+    }
+
+    is_empty() {
+        return this.size == 0;
+    }
+}
+
+class Order {
+    init(id, amount) {
+        this.id = id;
+        this.amount = amount;
+    }
+
+    discount() {
+        return 0;
+    }
+
+    total() {
+        var taxable = this.amount - this.discount();
+        return taxable + taxable * 0.21;
+    }
+}
+
+class BulkOrder < Order {
+    discount() {
+        return this.amount * 0.15;
+    }
+}
+
+class StaffOrder < Order {
+    discount() {
+        return this.amount * 0.5;
+    }
+}
+
+class Register {
+    init() {
+        this.orders = 0;
+        this.discounted = 0;
+        this.revenue = 0;
+    }
+
+    record(order) {
+        var discount = order.discount();
+
+        this.orders += 1;
+        this.revenue += order.total();
+
+        if (discount > 0) {
+            this.discounted += 1;
+        }
+    }
+
+    average() {
+        if (this.orders == 0) {
+            return 0;
+        }
+
+        return this.revenue / this.orders;
+    }
+}
+
+fun order_for(id) {
+    var amount = 1000 + (id % 10) * 750;
+
+    if (id % 10 == 0) {
+        return StaffOrder(id, amount);
+    }
+
+    if (amount >= 6000) {
+        return BulkOrder(id, amount);
+    }
+
+    return Order(id, amount);
+}
+
+fun queue_for_the_day(orders) {
+    var queue = Queue();
+    var id = 1;
+
+    while (id <= orders) {
+        queue.push(order_for(id));
+        id += 1;
+    }
+
+    return queue;
+}
+
+var register = Register();
+var pending = queue_for_the_day(500);
+
+while (!pending.is_empty()) {
+    register.record(pending.pop());
+}
+
+print "orders";
+print register.orders;
+
+print "discounted";
+print register.discounted;
+
+print "revenue";
+print register.revenue;
+
+print "average ticket";
+print register.average();
