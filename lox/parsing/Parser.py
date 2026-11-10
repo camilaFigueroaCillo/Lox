@@ -2,6 +2,7 @@ from lox.parsing.Statement import *
 from lox.scanning.Token import Token
 from lox.parsing.Expression import *
 from lox.scanning.TokenType import TokenType
+from lox.scanning.constants import COMPOUND_ASSIGNMENT_OPERATORS
 
 class Parser():
     def __init__(self, tokens: list[Token]):
@@ -41,8 +42,40 @@ class Parser():
         
         elif token.token_type == TokenType.FUN:
             return self.parse_fun_declaration()
+
+        elif token.token_type == TokenType.CLASS:
+            return self.parse_class_declaration()
         
         return self.parse_expression_statement()
+
+    def parse_class_declaration(self) -> Statement:
+        line = self.previous().line
+
+        if self.next().token_type != TokenType.IDENTIFIER:
+            raise SyntaxError(f"Expected class name, got `{self.previous()}` instead")
+        name = self.previous().raw_lexeme
+
+        superclass = None
+        if self.next().token_type == TokenType.LESS:
+            if self.next().token_type != TokenType.IDENTIFIER:
+                raise SyntaxError(f"Expected superclass name, got `{self.previous()}` instead")
+            superclass = Variable(self.previous().raw_lexeme, self.previous().line)
+            self.next()
+
+        if self.previous().token_type != TokenType.LEFT_BRACE:
+            raise SyntaxError(f"Expected LEFT BRACE, got `{self.previous()}` instead")
+
+        methods = []
+        while not self.last() and self.peek().token_type != TokenType.RIGHT_BRACE:
+            methods.append(self.parse_fun_declaration())
+
+        if self.last():
+            raise SyntaxError("Expected RIGHT BRACE, got end of file instead")
+
+        if self.next().token_type != TokenType.RIGHT_BRACE:
+            raise SyntaxError(f"Expected RIGHT BRACE, got `{self.previous()}` instead")
+
+        return ClassDeclarationStatement(name, superclass, methods, line)
 
     # funDecl        → "fun" IDENTIFIER "(" parameters? ")" blockStmt ;
     def parse_fun_declaration(self) -> Statement:
@@ -190,6 +223,9 @@ class Parser():
         while not self.last() and self.peek().token_type != TokenType.RIGHT_BRACE:
             statements.append(self.parse_statement()) 
 
+        if self.last():
+            raise SyntaxError("Expected RIGHT BRACE, got end of file instead")
+
         if self.next().token_type != TokenType.RIGHT_BRACE:
             raise SyntaxError(f"Expected RIGHT BRACE, got `{self.previous()}` instead")
         
@@ -217,18 +253,34 @@ class Parser():
     def parse_expression(self) -> Expression:
         return self.parse_assignment()
 
-    # assignment     → IDENTIFIER "=" assignment | logic_or ;
     def parse_assignment(self) -> Expression:
         left = self.parse_logic_or()
 
         if not self.last():
             token = self.next()
             if token.token_type == TokenType.EQUAL:
+                if isinstance(left, Get):
+                    self.next()
+                    right = self.parse_assignment()
+                    return Set(left.target, left.name, right, token.line)
                 if not isinstance(left, Variable):
                     raise SyntaxError(f"Invalid assignment target: `{left}`")
                 self.next()
                 right = self.parse_assignment()
                 return Assignment(left.name, right, token.line)
+            elif token.token_type in COMPOUND_ASSIGNMENT_OPERATORS:
+                operator = COMPOUND_ASSIGNMENT_OPERATORS[token.token_type]
+
+                if isinstance(left, Get):
+                    self.next()
+                    right = self.parse_assignment()
+                    return CompoundSet(left.target, left.name, operator, right, token.line)
+
+                if not isinstance(left, Variable):
+                    raise SyntaxError(f"Invalid assignment target: `{left}`")
+                self.next()
+                right = self.parse_assignment()
+                return Assignment(left.name, Binary(left, operator, right, token.line), token.line)
             else:
                 self.position -= 1
 
@@ -355,6 +407,10 @@ class Parser():
             token = self.next()
             if token.token_type == TokenType.LEFT_PAREN:
                 callee = Call(callee, self.parse_arguments(), token.line)
+            elif token.token_type == TokenType.DOT:
+                if self.next().token_type != TokenType.IDENTIFIER:
+                    raise SyntaxError(f"Expected property name after `.`, got `{self.previous()}` instead")
+                callee = Get(callee, self.previous().raw_lexeme, token.line)
             else:
                 self.position -= 1
                 break
@@ -405,6 +461,16 @@ class Parser():
         
         elif token.token_type == TokenType.IDENTIFIER:
             return Variable(token.raw_lexeme, token.line)
+
+        elif token.token_type == TokenType.THIS:
+            return This(token.line)
+
+        elif token.token_type == TokenType.SUPER:
+            if self.next().token_type != TokenType.DOT:
+                raise SyntaxError(f"Expected `.` after `super`, got `{self.previous()}` instead")
+            if self.next().token_type != TokenType.IDENTIFIER:
+                raise SyntaxError(f"Expected superclass method name, got `{self.previous()}` instead")
+            return Super(self.previous().raw_lexeme, token.line)
 
         elif token.token_type == TokenType.LEFT_PAREN:
             self.next()

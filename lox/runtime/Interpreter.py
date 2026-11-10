@@ -2,21 +2,29 @@ from typing import Any
 
 from lox.runtime.Environment import Environment
 from lox.Errors import LoxRuntimeError
+from lox.Natives import NATIVES, Native
 from lox.Values import is_equal, is_number, is_string, is_truthy, stringify
 from lox.parsing.Expression import (
     Assignment,
     Binary,
     Call,
+    CompoundSet,
     Expression,
+    Get,
     Grouping,
     Literal,
     Logic,
+    Set,
+    Super,
+    This,
     Unary,
     Variable,
 )
-from lox.runtime.Function import Callable, Clock, Function, Return
+from lox.runtime.Class import LoxClass, LoxInstance
+from lox.runtime.Function import Callable, Function, Return
 from lox.parsing.Statement import (
     BlockStatement,
+    ClassDeclarationStatement,
     ExpressionStatement,
     FunDeclarationStatement,
     IfStatement,
@@ -35,7 +43,8 @@ class Interpreter():
         self.environment = self.globals
         self.locals: dict[Expression, int] = {}
 
-        self.globals.define("clock", Clock())
+        for native in NATIVES:
+            self.globals.define(native.name, native)
 
     def interpret(self, statements: list[Statement]) -> None:
         for statement in statements:
@@ -74,6 +83,9 @@ class Interpreter():
             case FunDeclarationStatement():
                 self.environment.define(statement.name, Function(statement, self.environment))
 
+            case ClassDeclarationStatement():
+                self.execute_class(statement)
+
             case ReturnStatement():
                 value = None
                 if statement.value is not None:
@@ -82,6 +94,31 @@ class Interpreter():
 
             case _:
                 raise LoxRuntimeError(f"Unknown statement: {statement}")
+
+    def execute_class(self, statement: ClassDeclarationStatement) -> None:
+        superclass = None
+
+        if statement.superclass is not None:
+            superclass = self.evaluate(statement.superclass)
+            if not isinstance(superclass, LoxClass):
+                raise LoxRuntimeError("Superclass must be a class.", statement.superclass.line)
+
+        self.environment.define(statement.name, None)
+
+        if superclass is not None:
+            self.environment = Environment(enclosing=self.environment)
+            self.environment.define("super", superclass)
+
+        methods = {}
+        for method in statement.methods:
+            methods[method.name] = Function(method, self.environment, method.name == "init")
+
+        klass = LoxClass(statement.name, superclass, methods)
+
+        if superclass is not None:
+            self.environment = self.environment.enclosing
+
+        self.environment.assign(statement.name, klass, statement.line)
 
     def execute_block(self, statements: list[Statement], environment: Environment) -> None:
         previous = self.environment
@@ -126,14 +163,64 @@ class Interpreter():
             case Call():
                 return self.evaluate_call(expression)
 
+            case Get():
+                target = self.evaluate(expression.target)
+                if not isinstance(target, LoxInstance):
+                    raise LoxRuntimeError("Only instances have properties.", expression.line)
+                return target.get(expression.name, expression.line)
+
+            case Set():
+                target = self.evaluate(expression.target)
+                if not isinstance(target, LoxInstance):
+                    raise LoxRuntimeError("Only instances have fields.", expression.line)
+                value = self.evaluate(expression.value)
+                target.set(expression.name, value)
+                return value
+
+            case CompoundSet():
+                return self.evaluate_compound_set(expression)
+
+            case This():
+                return self.look_up_name(expression, "this")
+
+            case Super():
+                return self.evaluate_super(expression)
+
             case _:
                 raise LoxRuntimeError(f"Unknown expression: {expression}")
 
     def look_up_variable(self, expression: Variable) -> Any:
+        return self.look_up_name(expression, expression.name)
+
+    def look_up_name(self, expression: Expression, name: str) -> Any:
         distance = self.locals.get(expression)
         if distance is None:
-            return self.globals.get(expression.name, expression.line)
-        return self.environment.get_at(distance, expression.name)
+            return self.globals.get(name, expression.line)
+        return self.environment.get_at(distance, name)
+
+    def evaluate_compound_set(self, expression: CompoundSet) -> Any:
+        target = self.evaluate(expression.target)
+
+        if not isinstance(target, LoxInstance):
+            raise LoxRuntimeError("Only instances have properties.", expression.line)
+
+        current = target.get(expression.name, expression.line)
+        right = self.evaluate(expression.value)
+        value = self.apply_binary(expression.operator, current, right, expression.line)
+
+        target.set(expression.name, value)
+        return value
+
+    def evaluate_super(self, expression: Super) -> Any:
+        distance = self.locals[expression]
+        superclass = self.environment.get_at(distance, "super")
+        instance = self.environment.get_at(distance - 1, "this")
+
+        method = superclass.find_method(expression.method)
+        if method is None:
+            raise LoxRuntimeError(f"Undefined property '{expression.method}'.", expression.line)
+
+        return method.bind(instance)
 
     def evaluate_unary(self, expression: Unary) -> Any:
         right = self.evaluate(expression.right)
@@ -152,12 +239,13 @@ class Interpreter():
         left = self.evaluate(expression.left)
         right = self.evaluate(expression.right)
 
-        operator = expression.operator
+        return self.apply_binary(expression.operator, left, right, expression.line)
 
+    def apply_binary(self, operator: TokenType, left: Any, right: Any, line: int | None) -> Any:
         if operator == TokenType.PLUS:
             if is_number(left, right) or is_string(left, right):
                 return left + right
-            raise LoxRuntimeError("Operands must be two numbers or two strings.", expression.line)
+            raise LoxRuntimeError("Operands must be two numbers or two strings.", line)
 
         if operator == TokenType.EQUAL_EQUAL:
             return is_equal(left, right)
@@ -165,7 +253,7 @@ class Interpreter():
         if operator == TokenType.BANG_EQUAL:
             return not is_equal(left, right)
 
-        self.check_number_operands(expression.line, left, right)
+        self.check_number_operands(line, left, right)
 
         match operator:
             case TokenType.MINUS:
@@ -174,11 +262,11 @@ class Interpreter():
                 return left * right
             case TokenType.SLASH:
                 if right == 0:
-                    raise LoxRuntimeError("Division by zero.", expression.line)
+                    raise LoxRuntimeError("Division by zero.", line)
                 return left / right
             case TokenType.PERCENT:
                 if right == 0:
-                    raise LoxRuntimeError("Division by zero.", expression.line)
+                    raise LoxRuntimeError("Division by zero.", line)
                 return left % right
             case TokenType.GREATER:
                 return left > right
@@ -189,7 +277,7 @@ class Interpreter():
             case TokenType.LESS_EQUAL:
                 return left <= right
 
-        raise LoxRuntimeError(f"Unknown binary operator: {operator}", expression.line)
+        raise LoxRuntimeError(f"Unknown binary operator: {operator}", line)
 
     def evaluate_logic(self, expression: Logic) -> Any:
         left = self.evaluate(expression.left)
@@ -206,6 +294,13 @@ class Interpreter():
     def evaluate_call(self, expression: Call) -> Any:
         callee = self.evaluate(expression.callee)
         arguments = [self.evaluate(argument) for argument in expression.arguments]
+
+        if isinstance(callee, Native):
+            if len(arguments) != callee.arity:
+                raise LoxRuntimeError(
+                    f"Expected {callee.arity} arguments but got {len(arguments)}.", expression.line
+                )
+            return callee.call(arguments)
 
         if not isinstance(callee, Callable):
             raise LoxRuntimeError("Can only call functions and classes.", expression.line)

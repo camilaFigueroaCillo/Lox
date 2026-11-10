@@ -1,0 +1,68 @@
+class Point {
+  init(x, y) {
+    this.x = x;
+    this.y = y;
+  }
+
+  moved(dx, dy) {
+    return Point(this.x + dx, this.y + dy);
+  }
+}
+
+var origin = Point(0, 0);
+var target = origin.moved(3, 4);
+print target.x;
+print target.y;
+print Point;
+print target;
+
+// Methods as values
+var move = target.moved;
+print move(1, 1).x;
+
+// Fields declared outside the class
+target.label = "destination";
+print target.label;
+
+// Compound assignment, on a variable and on a field
+var steps = 10;
+steps += 5;
+steps *= 2;
+print steps;
+
+target.x += 10;
+print target.x;
+
+// Inheritance, overriding and super
+class Animal {
+  init(name) {
+    this.name = name;
+  }
+
+  noise() {
+    return "...";
+  }
+
+  speak() {
+    return this.name + " says " + this.noise();
+  }
+}
+
+class Dog < Animal {
+  noise() {
+    return "woof";
+  }
+}
+
+class Puppy < Dog {
+  noise() {
+    return super.noise() + "!";
+  }
+}
+
+print Animal("Thing").speak();
+print Dog("Rex").speak();
+print Puppy("Lola").speak();
+
+// Native functions
+print clock() > 0;

@@ -7,11 +7,7 @@ SINGLE_CHAR_TOKENS = {
     "}": TokenType.RIGHT_BRACE,
     ",": TokenType.COMMA,
     ".": TokenType.DOT,
-    "-": TokenType.MINUS,
-    "+": TokenType.PLUS,
     ";": TokenType.SEMICOLON,
-    "*": TokenType.STAR,
-    "%": TokenType.PERCENT,
 }
 
 TWO_CHAR_TOKENS = {
@@ -19,6 +15,18 @@ TWO_CHAR_TOKENS = {
     "=": (TokenType.EQUAL, TokenType.EQUAL_EQUAL),
     "<": (TokenType.LESS, TokenType.LESS_EQUAL),
     ">": (TokenType.GREATER, TokenType.GREATER_EQUAL),
+    "-": (TokenType.MINUS, TokenType.MINUS_EQUAL),
+    "+": (TokenType.PLUS, TokenType.PLUS_EQUAL),
+    "*": (TokenType.STAR, TokenType.STAR_EQUAL),
+    "%": (TokenType.PERCENT, TokenType.PERCENT_EQUAL),
+}
+
+COMPOUND_ASSIGNMENT_OPERATORS = {
+    TokenType.PLUS_EQUAL: TokenType.PLUS,
+    TokenType.MINUS_EQUAL: TokenType.MINUS,
+    TokenType.STAR_EQUAL: TokenType.STAR,
+    TokenType.SLASH_EQUAL: TokenType.SLASH,
+    TokenType.PERCENT_EQUAL: TokenType.PERCENT,
 }
 
 TokenKeywords = {

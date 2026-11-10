@@ -1,6 +1,7 @@
 import pytest
 
 from lox.parsing.Parser import Parser
+from lox.scanning.Scanner import Scanner
 from lox.scanning.Token import Token
 from lox.scanning.TokenType import TokenType
 
@@ -13,9 +14,14 @@ from lox.parsing.Expression import (
     Logic,
     Assignment,
     Call,
+    Get,
+    Set,
+    This,
+    Super,
 )
 
 from lox.parsing.Statement import (
+    ClassDeclarationStatement,
     PrintStatement,
     ExpressionStatement,
     BlockStatement,
@@ -797,3 +803,162 @@ def test_parse_multiple_statements():
 
     assert isinstance(statements[0], VarDeclarationStatement)
     assert isinstance(statements[1], PrintStatement)
+
+
+@pytest.mark.parametrize(
+    "compound, operator",
+    [
+        (TokenType.PLUS_EQUAL, TokenType.PLUS),
+        (TokenType.MINUS_EQUAL, TokenType.MINUS),
+        (TokenType.STAR_EQUAL, TokenType.STAR),
+        (TokenType.SLASH_EQUAL, TokenType.SLASH),
+        (TokenType.PERCENT_EQUAL, TokenType.PERCENT),
+    ],
+)
+def test_compound_assignment_desugars_into_a_binary(compound, operator):
+    statements = parse(
+        token(TokenType.IDENTIFIER, "x", "x"),
+        token(compound, "op"),
+        token(TokenType.NUMBER, 10, "10"),
+        token(TokenType.SEMICOLON, ";"),
+    )
+
+    expr = statements[0].expression
+
+    assert isinstance(expr, Assignment)
+    assert expr.name == "x"
+    assert isinstance(expr.value, Binary)
+    assert expr.value.operator == operator
+    assert isinstance(expr.value.left, Variable)
+    assert expr.value.left.name == "x"
+    assert isinstance(expr.value.right, Literal)
+
+
+def test_compound_assignment_takes_the_whole_right_side():
+    statements = parse(
+        token(TokenType.IDENTIFIER, "x", "x"),
+        token(TokenType.PLUS_EQUAL, "+="),
+        token(TokenType.NUMBER, 2, "2"),
+        token(TokenType.STAR, "*"),
+        token(TokenType.NUMBER, 3, "3"),
+        token(TokenType.SEMICOLON, ";"),
+    )
+
+    expr = statements[0].expression
+
+    assert isinstance(expr.value.right, Binary)
+    assert expr.value.right.operator == TokenType.STAR
+
+
+def test_compound_assignment_to_literal_is_invalid():
+    with pytest.raises(SyntaxError):
+        parse(
+            token(TokenType.NUMBER, 1, "1"),
+            token(TokenType.PLUS_EQUAL, "+="),
+            token(TokenType.NUMBER, 2, "2"),
+            token(TokenType.SEMICOLON, ";"),
+        )
+
+
+def parse_source(source: str):
+    return Parser(Scanner(source).scan()).parse()
+
+
+class TestClasses:
+    def test_parse_an_empty_class(self):
+        statement = parse_source("class Empty {}")[0]
+
+        assert isinstance(statement, ClassDeclarationStatement)
+        assert statement.name == "Empty"
+        assert statement.superclass is None
+        assert statement.methods == []
+
+    def test_parse_methods(self):
+        statement = parse_source("class A { one() { return 1; } two(x) { return x; } }")[0]
+
+        assert [method.name for method in statement.methods] == ["one", "two"]
+        assert len(statement.methods[1].parameters) == 1
+
+    def test_parse_a_superclass(self):
+        statement = parse_source("class Dog < Animal {}")[0]
+
+        assert isinstance(statement.superclass, Variable)
+        assert statement.superclass.name == "Animal"
+
+    def test_parse_a_property_access(self):
+        expression = parse_source("a.b;")[0].expression
+
+        assert isinstance(expression, Get)
+        assert expression.name == "b"
+        assert isinstance(expression.target, Variable)
+
+    def test_property_accesses_chain_to_the_left(self):
+        expression = parse_source("a.b.c;")[0].expression
+
+        assert isinstance(expression, Get)
+        assert expression.name == "c"
+        assert isinstance(expression.target, Get)
+        assert expression.target.name == "b"
+
+    def test_parse_a_property_assignment(self):
+        expression = parse_source("a.b = 1;")[0].expression
+
+        assert isinstance(expression, Set)
+        assert expression.name == "b"
+        assert isinstance(expression.value, Literal)
+
+    def test_a_call_can_be_a_property_target(self):
+        expression = parse_source("a.b().c = 1;")[0].expression
+
+        assert isinstance(expression, Set)
+        assert isinstance(expression.target, Call)
+
+    def test_parse_this(self):
+        statement = parse_source("class A { m() { return this.x; } }")[0]
+        returned = statement.methods[0].body.statements[0].value
+
+        assert isinstance(returned, Get)
+        assert isinstance(returned.target, This)
+
+    def test_parse_super(self):
+        statement = parse_source("class B < A { m() { return super.m(); } }")[0]
+        returned = statement.methods[0].body.statements[0].value
+
+        assert isinstance(returned, Call)
+        assert isinstance(returned.callee, Super)
+        assert returned.callee.method == "m"
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "class {}",
+            "class A",
+            "class A {",
+            "class A { m() { return 1; }",
+            "class A { 1 }",
+            "class A < {}",
+            "class A { m() { return super; } }",
+            "class A { m() { return super.; } }",
+            "print a.;",
+        ],
+    )
+    def test_invalid_class_syntax(self, source):
+        with pytest.raises(SyntaxError):
+            parse_source(source)
+
+
+class TestUnterminatedBlocks:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "{ { }",
+            "{ var a = 1;",
+            "fun f() { { }",
+            "if (true) { { }",
+            "while (false) { { }",
+            "class A { m() { return 1; }",
+        ],
+    )
+    def test_an_unterminated_block_is_a_syntax_error(self, source):
+        with pytest.raises(SyntaxError):
+            parse_source(source)

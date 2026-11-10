@@ -292,3 +292,64 @@ class TestIntegration:
 
         lines = [token.line for token in scanner.tokens]
         assert lines == [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3]
+
+
+class TestCompoundAssignmentOperators:
+    @pytest.mark.parametrize(
+        "lexeme, expected_type",
+        [
+            ("+=", TokenType.PLUS_EQUAL),
+            ("-=", TokenType.MINUS_EQUAL),
+            ("*=", TokenType.STAR_EQUAL),
+            ("/=", TokenType.SLASH_EQUAL),
+            ("%=", TokenType.PERCENT_EQUAL),
+        ],
+    )
+    def test_compound_operator(self, lexeme, expected_type):
+        scanner = scan(lexeme)
+
+        assert scanner.tokens == [
+            Token(expected_type, lexeme, 1),
+            Token(TokenType.EOF, "", 1),
+        ]
+        assert scanner.errors == []
+
+    @pytest.mark.parametrize(
+        "lexeme, expected_type",
+        [
+            ("+", TokenType.PLUS),
+            ("-", TokenType.MINUS),
+            ("*", TokenType.STAR),
+            ("/", TokenType.SLASH),
+            ("%", TokenType.PERCENT),
+        ],
+    )
+    def test_the_operator_alone_is_still_a_single_token(self, lexeme, expected_type):
+        scanner = scan(lexeme)
+
+        assert token_types(scanner) == [expected_type, TokenType.EOF]
+
+    def test_a_space_separates_the_operator_from_the_equal(self):
+        scanner = scan("+ =")
+
+        assert token_types(scanner) == [
+            TokenType.PLUS,
+            TokenType.EQUAL,
+            TokenType.EOF,
+        ]
+
+    def test_a_comment_is_not_a_slash_equal(self):
+        scanner = scan("// x /= 1")
+
+        assert token_types(scanner) == [TokenType.EOF]
+
+    def test_compound_assignment_statement(self):
+        scanner = scan("x += 1;")
+
+        assert token_types(scanner) == [
+            TokenType.IDENTIFIER,
+            TokenType.PLUS_EQUAL,
+            TokenType.NUMBER,
+            TokenType.SEMICOLON,
+            TokenType.EOF,
+        ]

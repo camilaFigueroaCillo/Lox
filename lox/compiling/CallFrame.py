@@ -8,6 +8,7 @@ class CallFrame:
     closure: Closure
     ip: int
     slot_start: int
+    callee_index: int
 
     @property
     def function(self) -> Function:

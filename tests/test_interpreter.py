@@ -354,3 +354,390 @@ class TestNativeFunctions:
         run("print clock() > 0;")
 
         assert output(capsys) == ["true"]
+
+    def test_a_native_prints_as_a_native(self, capsys):
+        run("print clock;")
+
+        assert output(capsys) == ["<native fn>"]
+
+    def test_a_native_checks_its_arity(self):
+        with pytest.raises(LoxRuntimeError):
+            run("clock(1);")
+
+    def test_a_native_can_be_shadowed(self, capsys):
+        run("var clock = 1; print clock;")
+
+        assert output(capsys) == ["1.0"]
+
+
+class TestCompoundAssignment:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("var x = 10; x += 5; print x;", "15.0"),
+            ("var x = 10; x -= 5; print x;", "5.0"),
+            ("var x = 10; x *= 5; print x;", "50.0"),
+            ("var x = 10; x /= 5; print x;", "2.0"),
+            ("var x = 10; x %= 3; print x;", "1.0"),
+        ],
+    )
+    def test_compound_assignment(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_it_means_the_same_as_the_long_form(self, capsys):
+        run("var a = 7; a += 3; var b = 7; b = b + 3; print a == b;")
+
+        assert output(capsys) == ["true"]
+
+    def test_strings_are_concatenated(self, capsys):
+        run('var s = "a"; s += "b"; s += "c"; print s;')
+
+        assert output(capsys) == ["abc"]
+
+    def test_the_right_side_is_evaluated_first(self, capsys):
+        run("var x = 1; x += 2 * 3; print x;")
+
+        assert output(capsys) == ["7.0"]
+
+    def test_it_is_an_expression(self, capsys):
+        run("var x = 1; print x += 2;")
+
+        assert output(capsys) == ["3.0"]
+
+    def test_it_updates_a_local(self, capsys):
+        run("{ var x = 1; x += 1; x *= 10; print x; }")
+
+        assert output(capsys) == ["20.0"]
+
+    def test_it_updates_a_captured_variable(self, capsys):
+        run(
+            """
+            fun counter() {
+                var n = 0;
+                fun increment() {
+                    n += 2;
+                    return n;
+                }
+                return increment;
+            }
+
+            var next = counter();
+            print next();
+            print next();
+            """
+        )
+
+        assert output(capsys) == ["2.0", "4.0"]
+
+    def test_it_works_as_a_for_increment(self, capsys):
+        run("var total = 0; for (var i = 1; i < 4; i += 1) { total += i; } print total;")
+
+        assert output(capsys) == ["6.0"]
+
+    def test_numbers_and_strings_cannot_be_mixed(self):
+        with pytest.raises(LoxRuntimeError):
+            run('var x = 1; x += "a";')
+
+    def test_assigning_to_an_undefined_variable_fails(self):
+        with pytest.raises(LoxRuntimeError):
+            run("x += 1;")
+
+    def test_an_invalid_target_is_a_syntax_error(self):
+        with pytest.raises(SyntaxError):
+            run("1 += 2;")
+
+
+class TestClasses:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("class A {} print A;", "A"),
+            ("class A {} print A();", "A instance"),
+            ("class A { m() { return 1; } } print A().m();", "1.0"),
+            ("class A { init(x) { this.x = x; } } print A(5).x;", "5.0"),
+            ("class A {} var a = A(); a.n = 7; print a.n;", "7.0"),
+            ("class A { m() { return this.n; } } var a = A(); a.n = 7; print a.m();", "7.0"),
+            ("class A { a() { return 1; } b() { return this.a() + 1; } } print A().b();", "2.0"),
+            ("class A { m() { return 1; } } print A().m;", "<fn m>"),
+            ("class A { m() { return this; } } var a = A(); print a.m() == a;", "true"),
+            ("class A {} print A() == A();", "false"),
+            ("class A { init() { this.n = 1; } } print A().init().n;", "1.0"),
+            ("class A { init() { return; this.n = 1; } } print A();", "A instance"),
+        ],
+    )
+    def test_classes(self, source, expected, capsys):
+        run(source)
+
+        assert output(capsys) == [expected]
+
+    def test_a_field_shadows_a_method(self, capsys):
+        run("class A { m() { return 1; } } var a = A(); a.m = 5; print a.m;")
+
+        assert output(capsys) == ["5.0"]
+
+    def test_a_bound_method_keeps_its_receiver(self, capsys):
+        run("class A { m() { return this.n; } } var a = A(); a.n = 3; var f = a.m; print f();")
+
+        assert output(capsys) == ["3.0"]
+
+    def test_a_method_can_capture_this_in_a_closure(self, capsys):
+        run(
+            """
+            class A {
+                m() {
+                    fun inner() { return this.n; }
+                    return inner();
+                }
+            }
+            var a = A();
+            a.n = 4;
+            print a.m();
+            """
+        )
+
+        assert output(capsys) == ["4.0"]
+
+    def test_a_class_can_be_local(self, capsys):
+        run("{ class Local { m() { return 9; } } print Local().m(); }")
+
+        assert output(capsys) == ["9.0"]
+
+    def test_a_class_can_be_returned_from_a_function(self, capsys):
+        run("fun maker() { class A { m() { return 42; } } return A; } print maker()().m();")
+
+        assert output(capsys) == ["42.0"]
+
+    def test_instances_keep_separate_fields(self, capsys):
+        run(
+            """
+            class Box { init(v) { this.v = v; } }
+            var a = Box(1);
+            var b = Box(2);
+            print a.v;
+            print b.v;
+            """
+        )
+
+        assert output(capsys) == ["1.0", "2.0"]
+
+
+class TestInheritance:
+    def test_a_subclass_inherits_methods(self, capsys):
+        run("class A { m() { return 1; } } class B < A {} print B().m();")
+
+        assert output(capsys) == ["1.0"]
+
+    def test_a_subclass_overrides_methods(self, capsys):
+        run("class A { m() { return 1; } } class B < A { m() { return 2; } } print B().m();")
+
+        assert output(capsys) == ["2.0"]
+
+    def test_super_calls_the_overridden_method(self, capsys):
+        run(
+            """
+            class A { m() { return "A"; } }
+            class B < A { m() { return super.m() + "B"; } }
+            print B().m();
+            """
+        )
+
+        assert output(capsys) == ["AB"]
+
+    def test_super_walks_a_chain(self, capsys):
+        run(
+            """
+            class A { m() { return 1; } }
+            class B < A { m() { return super.m() + 1; } }
+            class C < B { m() { return super.m() + 1; } }
+            print C().m();
+            """
+        )
+
+        assert output(capsys) == ["3.0"]
+
+    def test_super_can_be_captured_in_a_closure(self, capsys):
+        run(
+            """
+            class A { m() { return "A"; } }
+            class B < A {
+                m() {
+                    fun inner() { return super.m(); }
+                    return inner();
+                }
+            }
+            print B().m();
+            """
+        )
+
+        assert output(capsys) == ["A"]
+
+    def test_an_initializer_can_call_super(self, capsys):
+        run(
+            """
+            class A { init() { this.n = 1; } }
+            class B < A { init() { super.init(); this.n = this.n + 10; } }
+            print B().n;
+            """
+        )
+
+        assert output(capsys) == ["11.0"]
+
+    def test_an_inherited_initializer_is_used(self, capsys):
+        run("class A { init(x) { this.x = x; } } class B < A {} print B(3).x;")
+
+        assert output(capsys) == ["3.0"]
+
+
+class TestClassStaticErrors:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "print this;",
+            "fun f() { return this; }",
+            "print super.x;",
+            "fun f() { return super.x; }",
+            "class A { m() { return super.m(); } }",
+            "class A < A {}",
+            "class A { init() { return 1; } }",
+        ],
+    )
+    def test_resolve_error(self, source):
+        with pytest.raises(LoxResolveError):
+            resolve(source)
+
+    def test_this_inside_a_method_is_valid(self):
+        resolve("class A { m() { return this; } }")
+
+    def test_super_inside_a_subclass_is_valid(self):
+        resolve("class A { m() { return 1; } } class B < A { m() { return super.m(); } }")
+
+    def test_a_bare_return_inside_an_initializer_is_valid(self):
+        resolve("class A { init() { return; } }")
+
+
+class TestClassRuntimeErrors:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "var a = 1; print a.x;",
+            'print "a".x;',
+            "var a = 1; a.x = 2;",
+            "class A {} print A().x;",
+            "class A {} print A().x.y;",
+            "class A {} class B < A { m() { return super.missing(); } } B().m();",
+            "var n = 1; class A < n {}",
+            "class A {} A(1);",
+            "class A { init(x) { this.x = x; } } A();",
+            "class A { m() { return 1; } } A().m(1);",
+        ],
+    )
+    def test_runtime_error(self, source):
+        with pytest.raises(LoxRuntimeError):
+            run(source)
+
+
+class TestCompoundPropertyAssignment:
+    @pytest.mark.parametrize(
+        "source, expected",
+        [
+            ("c.n += 2; print c.n;", "12.0"),
+            ("c.n -= 2; print c.n;", "8.0"),
+            ("c.n *= 2; print c.n;", "20.0"),
+            ("c.n /= 2; print c.n;", "5.0"),
+            ("c.n %= 3; print c.n;", "1.0"),
+            ("print c.n += 2;", "12.0"),
+            ("c.n += 2 * 3; print c.n;", "16.0"),
+        ],
+    )
+    def test_compound_assignment_on_a_field(self, source, expected, capsys):
+        run("class C { init() { this.n = 10; } } var c = C();" + source)
+
+        assert output(capsys) == [expected]
+
+    def test_strings_are_concatenated(self, capsys):
+        run('class C { init() { this.s = "a"; } } var c = C(); c.s += "b"; print c.s;')
+
+        assert output(capsys) == ["ab"]
+
+    def test_it_works_on_this_inside_a_method(self, capsys):
+        run(
+            """
+            class Counter {
+                init() { this.n = 0; }
+                bump() { this.n += 1; return this.n; }
+            }
+            var counter = Counter();
+            print counter.bump();
+            print counter.bump();
+            """
+        )
+
+        assert output(capsys) == ["1.0", "2.0"]
+
+    def test_it_works_on_an_inherited_field(self, capsys):
+        run(
+            """
+            class A { init() { this.n = 1; } }
+            class B < A { bump() { this.n += 7; return this.n; } }
+            print B().bump();
+            """
+        )
+
+        assert output(capsys) == ["8.0"]
+
+    def test_it_works_on_a_nested_property(self, capsys):
+        run(
+            """
+            class Inner { init() { this.n = 1; } }
+            class Outer { init() { this.inner = Inner(); } }
+            var outer = Outer();
+            outer.inner.n += 5;
+            print outer.inner.n;
+            """
+        )
+
+        assert output(capsys) == ["6.0"]
+
+    def test_the_target_is_evaluated_exactly_once(self, capsys):
+        run(
+            """
+            class C { init() { this.n = 1; } }
+            var c = C();
+            var calls = 0;
+            fun target() { calls = calls + 1; return c; }
+            target().n += 10;
+            print calls;
+            print c.n;
+            """
+        )
+
+        assert output(capsys) == ["1.0", "11.0"]
+
+    def test_it_means_the_same_as_the_long_form(self, capsys):
+        run(
+            """
+            class C { init() { this.n = 7; } }
+            var a = C();
+            var b = C();
+            a.n += 3;
+            b.n = b.n + 3;
+            print a.n == b.n;
+            """
+        )
+
+        assert output(capsys) == ["true"]
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "class C {} var c = C(); c.n += 1;",
+            "var a = 1; a.n += 1;",
+            'class C { init() { this.n = 1; } } var c = C(); c.n += "a";',
+            "class C { init() { this.n = 1; } } var c = C(); c.n /= 0;",
+        ],
+    )
+    def test_runtime_error(self, source):
+        with pytest.raises(LoxRuntimeError):
+            run(source)
