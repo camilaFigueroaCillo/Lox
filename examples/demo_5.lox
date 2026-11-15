@@ -1,0 +1,252 @@
+// Rules
+
+class Rule {
+  init(name, priority, condition, action) {
+    this.name = name;
+    this.priority = priority;
+    this.condition = condition;
+    this.action = action;
+
+    this.enabled = true;
+    this.executions = 0;
+    this.next = nil;
+  }
+
+  matches(context) {
+    if (!this.enabled) {
+      return false;
+    }
+
+    return this.condition(context);
+  }
+
+  execute(context) {
+    if (!this.matches(context)) {
+      return false;
+    }
+
+    print "Executing rule:";
+    print this.name;
+
+    this.action(context);
+
+    this.executions = this.executions + 1;
+
+    return true;
+  }
+
+  disable() {
+    this.enabled = false;
+  }
+
+  enable() {
+    this.enabled = true;
+  }
+}
+
+class RuleEngine {
+  init() {
+    this.first = nil;
+    this.last = nil;
+    this.totalExecutions = 0;
+  }
+
+  register(rule) {
+    if (this.first == nil) {
+      this.first = rule;
+      this.last = rule;
+    } else {
+      this.last.next = rule;
+      this.last = rule;
+    }
+  }
+
+  execute(context) {
+    var current = this.first;
+    var executed = 0;
+
+    while (current != nil) {
+      if (current.execute(context)) {
+        executed = executed + 1;
+        this.totalExecutions =
+          this.totalExecutions + 1;
+      }
+
+      current = current.next;
+    }
+
+    return executed;
+  }
+
+  report() {
+    print "Total rule executions:";
+    print this.totalExecutions;
+
+    var current = this.first;
+
+    while (current != nil) {
+      print current.name;
+      print current.executions;
+
+      current = current.next;
+    }
+  }
+}
+
+// Customers
+
+class Customer {
+  init(name, vip, purchases) {
+    this.name = name;
+    this.vip = vip;
+    this.purchases = purchases;
+  }
+
+  isVIP() {
+    return this.vip;
+  }
+
+  isNew() {
+    return this.purchases == 0;
+  }
+}
+
+class Order {
+  init(customer, amount) {
+    this.customer = customer;
+    this.amount = amount;
+
+    this.discount = 0;
+    this.freeShipping = false;
+  }
+
+  applyDiscount(percentage) {
+    if (percentage > this.discount) {
+      this.discount = percentage;
+    }
+  }
+
+  enableFreeShipping() {
+    this.freeShipping = true;
+  }
+
+  finalPrice() {
+    return this.amount -
+      (this.amount * this.discount / 100);
+  }
+
+  describe() {
+    print "Customer:";
+    print this.customer.name;
+
+    print "Original amount:";
+    print this.amount;
+
+    print "Discount:";
+    print this.discount;
+
+    print "Free shipping:";
+    print this.freeShipping;
+
+    print "Final price:";
+    print this.finalPrice();
+  }
+}
+
+// Aux
+
+fun isVip(order) {
+  return order.customer.isVIP();
+}
+
+fun isLargeOrder(order) {
+  return order.amount >= 1000;
+}
+
+fun isNewCustomer(order) {
+  return order.customer.isNew();
+}
+
+fun qualifiesFreeShipping(order) {
+  return order.amount >= 500;
+}
+
+fun applyVipDiscount(order) {
+  order.applyDiscount(20);
+}
+
+fun applyLargeOrderDiscount(order) {
+  order.applyDiscount(10);
+}
+
+fun applyNewCustomerDiscount(order) {
+  order.applyDiscount(15);
+}
+
+fun enableFreeShipping(order) {
+  order.enableFreeShipping();
+}
+
+// Rule definitions, easy to add new rules
+
+var engine = RuleEngine();
+
+var vipRule = Rule(
+  "VIP Discount",
+  100,
+  isVip,
+  applyVipDiscount
+);
+
+var largeOrderRule = Rule(
+  "Large Order Discount",
+  50,
+  isLargeOrder,
+  applyLargeOrderDiscount
+);
+
+var newCustomerRule = Rule(
+  "New Customer Discount",
+  75,
+  isNewCustomer,
+  applyNewCustomerDiscount
+);
+
+var freeShippingRule = Rule(
+  "Free Shipping",
+  25,
+  qualifiesFreeShipping,
+  enableFreeShipping
+);
+
+engine.register(vipRule);
+engine.register(largeOrderRule);
+engine.register(newCustomerRule);
+engine.register(freeShippingRule);
+
+// Example execution
+
+var alice = Customer("Alice", true, 10);
+var bob = Customer("Bob", false, 0);
+
+var order1 = Order(alice, 1200);
+var order2 = Order(bob, 600);
+
+print "Order 1";
+
+engine.execute(order1);
+order1.describe();
+print "
+";
+
+print "Order 2";
+
+engine.execute(order2);
+order2.describe();
+print "
+";
+
+
+print "Engine report";
+
+engine.report();

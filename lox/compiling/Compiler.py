@@ -392,6 +392,7 @@ class Compiler():
         self.emit(OpCode.OP_POP, line)
 
     def for_statement(self) -> None:
+        self.context.begin_scope()
         line = self.previous().line
 
         self.consume(
@@ -450,6 +451,14 @@ class Compiler():
         if exit_jump is not None:
             self.patch_jump(exit_jump)
             self.emit(OpCode.OP_POP, line)
+
+        removed = self.context.end_scope()
+
+        for local in removed:
+            if local.is_captured:
+                self.emit(OpCode.OP_CLOSE_UPVALUE, line)
+            else:
+                self.emit(OpCode.OP_POP, line)
 
     def compile_function(self, name: str, line: int | None, is_method: bool, is_initializer: bool) -> None:
         self.consume(
