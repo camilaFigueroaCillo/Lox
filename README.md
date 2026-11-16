@@ -61,8 +61,13 @@ Además, están las pruebas de la cátedra, que se bajan de [plox](https://githu
 ```bash
 python3 tests/test_plox.py
 ```
+Y para el bytecode:
 
-## Implementación
+```bash
+python3 tests/test_plox.py "python3 -m lox --bytecode"
+```
+
+## Implementación del intérprete (entrega intermedia)
 
 ### Scanning
 
@@ -107,7 +112,33 @@ En este caso, también se optó por realizar la evaluación de `expressions`/`st
 
 Además, se implementó la clase `Function` que permite abstraer esta lógica más completa y permite agregar de forma sencilla funciones nativas del lenguaje, como `Clock`, que retorna la hora.
 
-## Benchmarks
+
+## Implementación del compilador a bytecode (entrega final)
+
+De forma similar a la entrega intermedia, la implementación de la etapa de compilación fue incremental.
+
+### Operaciones simples
+
+En primer lugar, se implementaron las expresiones más sencillas: literales, agrupamientos, unarias, binarias, print statements y expression statements. 
+
+Para esto, en la clase `Compiler`, se implementó una tabla de precedencias: para cada token establece qué función lo parsea como prefijo, cuál como infijo y con qué precedencia. Esto nos permitió relacionar la lógica de parseo con la implementada en el `Parser` del intérprete y avanzar con las funciones para cada tipo de expresión/statement con mayor facilidad.
+
+### Variables, funciones y closures
+
+Con la adición de variables locales y globales, funciones y closures, surgió la necesidad de tener un mayor conocimiento del contexto en el que se ejecutaban las instrucciones (o scope). Introducimos la clase `CompilerContext` para encapsular la información del Compilador que dependen de su estado particular. Una propuesta inicial fue mantenerlo simplemente como estado dentro de `Compiler`, pero al escalar las funcionalidades (funciones, closures, etc) se decidió extraerlo para mayor legibilidad del código.
+
+
+### Clases y herencia
+
+Luego, se implementaron las clases y la herencia. Se tomó la idea utilizada para funciones (otorgarle a cada una un compilador y por ende, un contexto) y se buscó extenderla para clases. Cada compilador tiene contexto de la clase que lo engloba de existir dicha clase. A diferencia del intérprete, donde las clases poseen referencias a sus clases padres en caso de ser clases hijas para consultar los métodos que heredan, en el compilador (o, mejor dicho, en la VM) se actualizan directamente los métodos en las clases hijas.
+
+### Adicional: Operadores compuestos
+
+Por último, se implementaron operadores compuestos (x += 1). Es una herramienta de alto uso en los distintos lenguajes que puede utilizarse frecuentemente, por ejemplo, en las secuencias de control de flujo (for, while, etc), las cuales componen un caso de uso importante de nuestra implementación de Lox.
+
+Tanto para el caso del compilador como el del intérprete, este adicional se tradujo en la adición de los tokens correspondientes al modelo planteado. Además, para el compilador implicó el mapeo al código de operación correspondiente (suma, resta, etc.). Esto permitió que frente a sus operaciones se pudiera generalizar su uso como la composición de la operación que representan y la asignación a la variable que modifican. En este caso, ya se "interpreta" y se emiten (apilan) ambas operaciones. En cambio, en el intérprete, si el token pertenece al conjunto de COMPOUND_ASSIGNMENT_OPERATORS, el Parse se encarga de anidar la composición armando unm Assignment que incluye la expresión binaria correspondiente al token encontrado.
+
+## Benchmarks del intérprete
 
 ```bash
 python3 benchmarks/script.py
@@ -181,9 +212,70 @@ En el caso de `rlox`, **Rust** es un lenguaje diseñado para ofrecer un alto ren
 
 Una posible fuente de overhead en la implementación de Python es el mecanismo utilizado para despachar los distintos tipos de nodos del AST. En particular, se utiliza `isinstance` para determinar el tipo de cada nodo, en lugar de `@singledispatchmethod`. 
 
-## Funcionalidad agregada
+### Implementaciones utilizadas
 
-No se presentan funcionalidades adicionales en esta entrega.
+- https://github.com/Leonardpepa/jlox [jlox]
+- https://github.com/behai-nguyen/rlox.git [rlox]
+
+## Benchmarks del compilador a bytecode
+
+Se compara la implementación propia (`lox`) con la de la cátedra (`ploxb`) y una implementación en `C` (`clox`).
+
+| Benchmark          | lox     | ploxb   | clox    |
+|--------------------|---------|---------|---------|
+| closures.lox       | 1.212s  | 0.314s  | 0.011s  |
+| fib.lox            | 1.579s  | 0.281s  | 0.030s  |
+| fib_loop.lox       | 2.151s  | 0.274s  | 0.028s  |
+| loops.lox          | 1.517s  | 0.279s  | 0.023s  |
+| multiple_fun.lox   | 17.294s | 0.291s  | 0.188s  |
+| multiple_loops.lox | 9.086s  | 0.297s  | 0.066s  |
+| quad-loops.lox     | 0.389s  | 0.284s  | 0.004s  |
+| strings.lox        | 1.263s  | 0.282s  | 0.087s  |
+| 0-simple.lox       | 0.057s  | 0.281s  | 0.005s  |
+| 1-flow.lox         | 0.068s  | 0.279s  | 0.002s  |
+| 2-functions.lox    | 0.166s  | 0.278s  | 0.005s  |
+| 3-minsky.lox       | 0.059s  | 0.279s  | 0.002s  |
+| 4-fizzbuzz.lox     | 0.058s  | 0.281s  | 0.002s  |
+
+| Benchmark          | lox      | ploxb   | clox    |
+|--------------------|----------|---------|---------|
+| closures.lox       | 1.271s   | 0.393s  | 0.017s  |
+| fib.lox            | 1.744s   | 0.371s  | 0.039s  |
+| fib_loop.lox       | 2.308s   | 0.289s  | 0.029s  |
+| loops.lox          | 1.726s   | 0.311s  | 0.030s  |
+| multiple_fun.lox   | 17.683s  | 0.326s  | 0.205s  |
+| multiple_loops.lox | 9.317s   | 0.325s  | 0.073s  |
+| quad-loops.lox     | 0.401s   | 0.314s  | 0.007s  |
+| strings.lox        | 1.275s   | 0.338s  | 0.093s  |
+| 0-simple.lox       | 0.065s   | 0.331s  | 0.005s  |
+| 1-flow.lox         | 0.071s   | 0.290s  | 0.004s  |
+| 2-functions.lox    | 0.225s   | 0.292s  | 0.005s  |
+| 3-minsky.lox       | 0.066s   | 0.289s  | 0.003s  |
+| 4-fizzbuzz.lox     | 0.066s   | 0.292s  | 0.003s  |
+
+### Gráficas
+
+![Mejores tiempos por benchmark](graphs/mejores_tiempos_bc.png)
+
+![Mejores tiempos por benchmark](graphs/mejores_mayores_tiempos_bc.png)
+
+![Mejores tiempos por benchmark](graphs/mejores_tiempos_catedra_bc.png)
+
+![Tiempos promedio por benchmark](graphs/tiempos_promedio_bc.png)
+
+![Tiempos promedio por benchmark](graphs/promedios_mayores_tiempos_bc.png)
+
+![Tiempos promedio por benchmark](graphs/promedios_tiempos_catedra_bc.png)
+
+### Análisis
+
+Puede verse que los tiempos de `clox` son altamente superiores a ambas implementaciones en `python`, probablemente debido a las optimizaciones propias del lenguaje y la mayor flexibilidad del mismo, por ejemplo, en el manejo de memoria. Sin embargo, entre `lox` y `ploxb` los resultados varían.
+
+En los casos de mayor exigencia, `ploxb` es mucho más eficiente que `lox`, sin embargo, en las pruebas de la cátedra, `lox` pareciera ser un poco más rápido, salvo en la prueba de funciones. Esto puede apuntar a una baja eficiencia en la resolución de la implementación presentada en la compilación y ejecución de funciones, o bloques en general. También puede ser indicativo de un mayor "costo fijo" de compilación en `ploxb` en comparación a `lox` que es compensado en ejecuciones que implican mayor procesamiento. Teniendo en cuenta la amplia diferencia entre `ploxb` y `lox` en casos como `multiple_fun.lox`, lo más probable es una baja eficiencia en la compilación/ejecución de funciones de `lox`. Esto marca una oportunidad de análisis y posiblemente mejora de la implementación.
+
+### Implementaciones utilizadas
+
+- https://github.com/ravener/clox [clox]
 
 ## Demostración de funcionamiento general
 
@@ -196,3 +288,15 @@ En `examples/demo.lox` se pueden observar ejemplos de sintaxis de estado, flujos
 ### `examples/demo_2.lox`
 
 Simula el procesamiento de ventas de una cafetería durante un mes. Utiliza funciones, variables, estructuras de control, operaciones aritméticas, descuentos e impuestos (IVA), manteniéndose dentro de las funcionalidades implementadas en esta primera entrega.
+
+### `examples/demo_3.lox`
+
+Muestra los ejemplos clásicos sobre los conceptos básicos de programación orientada a objetos implementados.
+
+### `examples/demo_4.lox`
+
+Continuando con el dominio de `examples/demo_2.lox`, permite controlar el registro y flujo de órdenes de un negocio a lo largo del día mediante el uso de una cola un TDA con interfaz conocida y distintos tipos de órdenes, manifestadas en herencia de la clase Order.
+
+### `examples/demo_5.lox`
+
+Nuevamente en el dominio de los pedidos, este ejemplo permite calcular de forma sencilla los precios y descuentos de distintas órdenes de los usuarios. Está diseñado para poder agregar "reglas" de descuento de forma sencilla y extensible, y permite añadir distintos clientes y órdenes sobre los cuales realizar los cálculos. Este ejemplo muestra el alcance de la implementación en un caso real de uso, solucionando el problema de forma relativamente sencilla para el usuario teniendo en cuenta la limitación de no manejar input/output dinámico del usuario (lectura de consola o de disco).

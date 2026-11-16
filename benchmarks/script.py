@@ -9,7 +9,7 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(CURRENT_DIR)
 
 DEFAULT_IMPLEMENTATIONS = [
-    ("lox", f"{sys.executable} -m lox"),
+    ("lox bytecode", f"{sys.executable} -m lox --bytecode"),
 ]
 
 
@@ -73,6 +73,7 @@ def main() -> int:
 
         for name, command in implementations:
             try:
+                print("command:", command)
                 times, output = measure(command.split(), path, arguments.runs)
             except (RuntimeError, FileNotFoundError) as error:
                 print(f"  {name:<12} no se pudo correr: {error}")
